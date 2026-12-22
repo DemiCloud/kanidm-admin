@@ -100,6 +100,29 @@ func (c *Client) UnixExtend(ctx context.Context, kind, id string, gid *uint32, s
 	return c.send(ctx, http.MethodPost, body, kind, id, "_unix")
 }
 
+// UnixRemove takes the POSIX attributes, and with them a person's POSIX
+// password, away from a person or group. The v1 API has no route for this, so
+// it is a raw modify, which needs idm_admins. The server refuses it for
+// service accounts.
+func (c *Client) UnixRemove(ctx context.Context, kind, uuid string) error {
+	class, purge := "posixaccount", []string{"gidnumber", "loginshell", "unix_password"}
+	switch kind {
+	case Person:
+	case Group:
+		class, purge = "posixgroup", purge[:1] // the others are not group attributes
+	default:
+		return errors.New("kanidm: POSIX cannot be removed from a " + kind)
+	}
+	mods := []any{map[string]any{"removed": []string{"class", class}}}
+	for _, attr := range purge {
+		mods = append(mods, map[string]string{"purged": attr})
+	}
+	return c.send(ctx, http.MethodPost, map[string]any{
+		"filter":  map[string]any{"eq": []string{"uuid", uuid}},
+		"modlist": map[string]any{"mods": mods},
+	}, "raw", "modify")
+}
+
 // SetUnixPassword sets a person's POSIX password; empty removes it.
 func (c *Client) SetUnixPassword(ctx context.Context, id, password string) error {
 	if password == "" {

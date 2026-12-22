@@ -42,7 +42,7 @@ Ids in paths are name, SPN or uuid; prefer uuid.
 ## Other facts
 
 - Built-in entries have UUIDs starting `00000000-0000-0000-0000-` (`server/lib/src/constants/uuids.rs`); user-created ones do not. Names are no guide: `admin`, `anonymous`, `system_admins` and `domain_admins` lack the `idm_` prefix.
-- POSIX cannot be disabled: `_unix` has POST only and the CLI only `set` (checked in source, 2026-12-22). A raw modify removing the class needs rights the unix admin role lacks; do not build on it.
+- POSIX has no disable route (`_unix` has POST only, the CLI only `set`), but `POST /v1/raw/modify` removes it (tested on a 1.12.4 server, 2026-12-22): `{"filter":{"eq":["uuid",U]},"modlist":{"mods":[{"removed":["class","posixaccount"]},{"purged":"gidnumber"},{"purged":"loginshell"},{"purged":"unix_password"}]}}`; groups: `posixgroup` and `gidnumber` only. Leaving a POSIX attribute behind is a 400 schema violation. Needs `idm_admins` (`idm_unix_admins`, `idm_people_admins` or `idm_group_admins` are not enough). 403 for service accounts and high-privilege people. Re-enabling gives the default GID again; the password does not come back.
 - LDAPS (`:636`) is read-only; StartTLS is unsupported. Not used by this app.
 - Account policy lives on groups (auth expiry, credential type minimum, password length, privilege expiry, WebAuthn CA lists).
 - The `kanidm` CLI keeps tokens in `~/.cache/kanidm_tokens` and config in `~/.config/kanidm`; this app does not read them (see decisions.md).

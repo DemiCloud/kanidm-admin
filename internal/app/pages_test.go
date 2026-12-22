@@ -210,7 +210,7 @@ func TestPages(t *testing.T) {
 	s.Frame()
 	shot("posixdrop")
 	click("Yes")
-	wait("cannot be disabled again")
+	wait("Enable POSIX for alice on test?")
 	shot("posixconfirm")
 	s.Key(ui.KeyEscape)
 	s.Frame()

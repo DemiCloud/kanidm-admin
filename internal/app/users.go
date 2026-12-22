@@ -231,8 +231,8 @@ func inPlace(e kanidm.Entry, name string) bool {
 		return kind == kanidm.Person
 	case "entry_managed_by":
 		return kind != kanidm.Person
-	case "posix": // one way: the server cannot take it away again
-		return !isPosix(e)
+	case "posix": // the server does not let a service account lose it
+		return !isPosix(e) || kind == kanidm.Person || kind == kanidm.Group
 	case "gidnumber":
 		return isPosix(e)
 	case "loginshell":
@@ -260,8 +260,23 @@ func (r *Root) saveCell(cluster string, e kanidm.Entry, name, v string) {
 	}
 	switch {
 	case name == "posix":
-		if v == "Yes" {
-			r.app.ConfirmDanger("Enable POSIX", "Enable POSIX for "+e.Get("name")+" on "+cluster+"? It cannot be disabled again.", "Enable", func() {
+		switch {
+		case v == "No" && isPosix(e):
+			lost := "Its GID number is deleted."
+			if kind == kanidm.Person {
+				lost = "Its GID number, login shell and POSIX password are deleted."
+			}
+			r.app.ConfirmDanger("Remove POSIX", "Remove POSIX from "+e.Get("name")+" on "+cluster+"? "+lost, "Remove", func() {
+				r.run(cluster, what, true, func(ctx context.Context, c *kanidm.Client) error {
+					return c.UnixRemove(ctx, kind, id)
+				}, nil)
+			})
+		case v == "Yes" && !isPosix(e):
+			warn := ""
+			if kind == kanidm.ServiceAccount {
+				warn = " It cannot be disabled again."
+			}
+			r.app.ConfirmDanger("Enable POSIX", "Enable POSIX for "+e.Get("name")+" on "+cluster+"?"+warn, "Enable", func() {
 				r.run(cluster, what, true, func(ctx context.Context, c *kanidm.Client) error {
 					return c.UnixExtend(ctx, kind, id, nil, "")
 				}, nil)

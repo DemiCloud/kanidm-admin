@@ -33,6 +33,11 @@ func TestWrites(t *testing.T) {
 		{"revive", func(c *Client) error { return c.Revive(ctx, "u1") }, `POST /v1/recycle_bin/u1/_revive null`},
 		{"unix group", func(c *Client) error { return c.UnixExtend(ctx, Group, "g1", nil, "") },
 			`POST /v1/group/g1/_unix {"gidnumber":null}`},
+		{"unix off person", func(c *Client) error { return c.UnixRemove(ctx, Person, "u1") },
+			`POST /v1/raw/modify {"filter":{"eq":["uuid","u1"]},"modlist":{"mods":[{"removed":["class","posixaccount"]},` +
+				`{"purged":"gidnumber"},{"purged":"loginshell"},{"purged":"unix_password"}]}}`},
+		{"unix off group", func(c *Client) error { return c.UnixRemove(ctx, Group, "g1") },
+			`POST /v1/raw/modify {"filter":{"eq":["uuid","g1"]},"modlist":{"mods":[{"removed":["class","posixgroup"]},{"purged":"gidnumber"}]}}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
