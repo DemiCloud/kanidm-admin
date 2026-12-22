@@ -1,0 +1,28 @@
+# Decisions
+
+Settled questions and why, so they are not re-investigated.
+
+## Own REST client instead of shelling out to `kanidm`
+
+The CLI is Rust and not always installed; parsing its output is brittle and cannot do the interactive auth steps (TOTP, passkey) inside a widget. The REST API is documented (OpenAPI) and stable at `/v1`. Revisit only if the API drops a feature the CLI keeps.
+
+## One binary for window and terminal
+
+DemiGlass picks the backend at run time (`-tags tui` compiles the terminal one in). One widget tree means the TUI is never a second-class port. The cost is a few hundred KB of tcell.
+
+## DemiGlass via `replace ../DemiGlass`
+
+DemiGlass is pre-1.0 and changes without notice; we develop both together. Pin a tag and drop the `replace` only when releasing.
+
+## TOML config via pelletier/go-toml/v2
+
+`kanidm-admin.toml` (short keys) holds clusters, the default cluster, the auto-login user and a `cache` flag. A copy next to the executable makes the app portable; otherwise it lives in the user config dir. TOML, not JSON: hand-edited. go-toml/v2 is pure Go and what most sibling projects already use.
+
+## Token handling
+
+Tokens come from `--token-file` or the environment, never a flag (visible in `ps`). Interactive login (password, TOTP, passkey) is planned in the app; tokens are held in memory, not cached on disk, until a keyring story exists.
+
+## State follows doszer
+
+Config is what the user writes; state is what the app records. State goes in `state/` beside a portable config, else `$XDG_STATE_HOME/kanidm-admin` on Linux, `%LOCALAPPDATA%\kanidm-admin` on Windows and the user config directory elsewhere: `window.json` (size, maximized, last tab, view options, columns) and `tokens.json`. Same layout and names as `doszer`.
+

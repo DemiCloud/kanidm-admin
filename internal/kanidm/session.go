@@ -1,0 +1,64 @@
+package kanidm
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"strings"
+	"time"
+)
+
+// Session is what a user session token says about itself. It is read without
+// verification, for display only; the server decides what is allowed.
+type Session struct {
+	Expiry     time.Time // zero: does not expire
+	ReadWrite  bool
+	WriteUntil time.Time // zero: as long as the session
+}
+
+// CanWrite reports whether the session has write access at now.
+func (s Session) CanWrite(now time.Time) bool {
+	return s.ReadWrite &&
+		(s.WriteUntil.IsZero() || now.Before(s.WriteUntil)) &&
+		(s.Expiry.IsZero() || now.Before(s.Expiry))
+}
+
+// ParseSession reads the payload of a user auth token (a compact JWS). It is
+// false for anything else, such as a service-account API token.
+func ParseSession(token string) (Session, bool) {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return Session{}, false
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return Session{}, false
+	}
+	var claims struct {
+		Expiry  int64           `json:"expiry"`
+		Purpose json.RawMessage `json:"purpose"`
+	}
+	if json.Unmarshal(payload, &claims) != nil || claims.Purpose == nil {
+		return Session{}, false
+	}
+	unix := func(n int64) time.Time {
+		if n == 0 {
+			return time.Time{}
+		}
+		return time.Unix(n, 0)
+	}
+	s := Session{Expiry: unix(claims.Expiry)}
+	var mode string
+	if json.Unmarshal(claims.Purpose, &mode) == nil {
+		return s, mode == "readonly"
+	}
+	var rw struct {
+		ReadWrite *struct {
+			Expiry int64 `json:"expiry"`
+		} `json:"readwrite"`
+	}
+	if json.Unmarshal(claims.Purpose, &rw) != nil || rw.ReadWrite == nil {
+		return Session{}, false
+	}
+	s.ReadWrite, s.WriteUntil = true, unix(rw.ReadWrite.Expiry)
+	return s, true
+}

@@ -1,0 +1,207 @@
+package app
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/DemiCloud/DemiGlass/ui"
+	"github.com/DemiCloud/kanidm-admin/internal/config"
+	"github.com/DemiCloud/kanidm-admin/internal/kanidm"
+)
+
+// TestPages drives every tab and a dialog of each shape against a fake
+// server. Set SIM_DIR to keep a picture of each step.
+func TestPages(t *testing.T) {
+	answers := map[string]string{
+		"/status":  `true`,
+		"/v1/self": `{"youare":{"attrs":{"uuid":["u0"],"spn":["admin@idm.example.com"]}}}`,
+		"/v1/group": `[{"attrs":{"uuid":["g1"],"name":["developers"],"spn":["developers@idm.example.com"],"member":["ops@idm.example.com","alice@idm.example.com"]}},
+			{"attrs":{"uuid":["g2"],"name":["ops"],"spn":["ops@idm.example.com"],"member":["bob@idm.example.com"]}},
+			{"attrs":{"uuid":["00000000-0000-0000-0000-000000000001"],"name":["idm_admins"],"spn":["idm_admins@idm.example.com"]}}]`,
+		"/v1/group/g1/_attr/member": `["alice@idm.example.com","ops@idm.example.com"]`,
+		"/v1/oauth2":                `[{"attrs":{"uuid":["c1"],"name":["wiki"],"displayname":["Team wiki"],"oauth2_rs_scope_map":["developers@idm.example.com: {\"openid\", \"email\"}"]}}]`,
+		"/v1/recycle_bin":           `[{"attrs":{"uuid":["d1"],"name":["carol"],"class":["person"]}}]`,
+	}
+	var mu sync.Mutex
+	var created string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/group" {
+			b, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			created = string(b)
+			mu.Unlock()
+		}
+		w.Write([]byte(answers[r.URL.Path]))
+	}))
+	defer srv.Close()
+
+	cfg := &config.Config{Dir: t.TempDir(), StateDir: t.TempDir(), Clusters: []config.Cluster{{Name: "test", URL: srv.URL}}}
+	root := New(func(cl config.Cluster) (*kanidm.Client, error) {
+		return kanidm.New(kanidm.Options{BaseURL: cl.URL, Token: "t", Insecure: true})
+	}, cfg)
+	cfgWin := ui.Config{Root: root}
+	root.Window(&cfgWin)
+	s := ui.NewSim(cfgWin, 1000, 700)
+	root.Start(s.App())
+	s.Frame()
+
+	wait := func(text string) {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); !s.Has(text); s.Frame() {
+			if time.Now().After(end) {
+				t.Fatalf("never saw %q:\n%s", text, s.Dump())
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	// tab picks a tab: its title is the first such text on screen.
+	tab := func(title string) {
+		t.Helper()
+		m := regexp.MustCompile(`"` + title + `"@(\d+),(\d+)`).FindStringSubmatch(s.Dump())
+		if m == nil {
+			t.Fatalf("no tab %q in %s", title, s.Dump())
+		}
+		x, _ := strconv.Atoi(m[1])
+		y, _ := strconv.Atoi(m[2])
+		s.Click(int32(x)+4, int32(y)+4)
+	}
+	click := func(text string) {
+		t.Helper()
+		wait(text)
+		if err := s.ClickText(text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shot := func(name string) {
+		t.Helper()
+		if dir := os.Getenv("SIM_DIR"); dir != "" {
+			if err := s.PNG(filepath.Join(dir, name+".png")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	wait("Signed in")
+	wait("admin@idm.example.com")
+	wait("Online")
+	shot("overview")
+
+	tab("Groups")
+	wait("2 of 2") // the built-in group is hidden
+	click("View")
+	click("Show built-in entries")
+	wait("3 of 3")
+	wait("idm_admins")
+	click("View")
+	click("Columns")
+	wait("UUID")
+	shot("columns")
+	click("UUID")
+	wait("00000000-0000-0000-0000-000000000001")
+	click("developers")
+	shot("groups")
+	click("Edit")
+	click("Members...")
+	wait("Members of developers")
+	wait("alice@idm.example.com")
+	shot("members")
+	click("Close")
+	click("Edit")
+	click("Account policy...")
+	shot("policy")
+	click("Cancel")
+	click("View")
+	click("Group tree")
+	wait("developers")
+	shot("tree")
+
+	click("Edit")
+	click("New")
+	click("Group...")
+	shot("newgroup")
+	s.Type("testers")
+	click("Create")
+	for end := time.Now().Add(5 * time.Second); ; s.Frame() {
+		mu.Lock()
+		got := created
+		mu.Unlock()
+		if got != "" {
+			if want := `{"attrs":{"name":["testers"]}}`; got != want {
+				t.Errorf("created %s, want %s", got, want)
+			}
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("group never created:\n%s", s.Dump())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	tab("Clients")
+	click("wiki")
+	shot("clients")
+	click("Edit")
+	click("Scope maps...")
+	wait("openid, email")
+	shot("scopemaps")
+	click("Close")
+
+	tab("Recycle bin")
+	click("carol")
+	click("Edit")
+	click("Details...")
+	shot("details")
+	click("Close")
+	shot("recycle")
+	tab("Overview")
+	wait("Signed in")
+
+	click("View")
+	shot("viewmenu")
+	s.Key(ui.KeyEscape)
+	click("File")
+	click("Add cluster...")
+	wait("Node URLs")
+	shot("addcluster")
+	click("Cancel")
+	click("Help")
+	click("Connection status...")
+	wait("Answering")
+	shot("status")
+	click("OK")
+	tab("Overview")
+	wait("Signed in")
+	wait("OAuth2 clients")
+	shot("overview")
+
+	// The window size, tab, View choices and shown column come back.
+	s.Resize(1200, 800)
+	tab("Groups")
+	s.Close() // saves, as closing the window does
+	again := New(root.connect, cfg)
+	win := ui.Config{Root: again}
+	again.Window(&win)
+	if s := win.State; s.Width != 1200 || s.Height != 800 {
+		t.Errorf("window size %dx%d, want 1200x800", s.Width, s.Height)
+	}
+	again.Start(ui.NewSim(win, 1000, 700).App())
+	if got := again.tabs.Titles[again.tabs.Selected]; got != "Groups" {
+		t.Errorf("tab %q, want Groups", got)
+	}
+	if !again.prefs.BuiltIns || !again.prefs.GroupTree || !again.prefs.ServiceAccounts {
+		t.Errorf("view not restored: %+v", again.prefs)
+	}
+	for _, c := range again.groups.table.Columns {
+		if c.Title == "UUID" && c.Hidden {
+			t.Error("shown column is hidden again")
+		}
+	}
+}

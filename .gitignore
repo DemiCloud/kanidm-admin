@@ -1,0 +1,26 @@
+# Build output
+/build/
+/dist/
+/kanidm-admin
+/kanidm-admin.exe
+*.test
+*.out
+
+# Local state, never committed
+.scratch/
+.claude/
+.vscode/
+.env
+*.token
+
+# The GitHub wiki, cloned for editing (its own repository)
+/.wiki/
+
+# Go workspace files
+go.work
+go.work.sum
+
+# Editor/OS junk
+*.swp
+*.swo
+.DS_Store

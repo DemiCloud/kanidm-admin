@@ -1,0 +1,59 @@
+# KanIDM API facts
+
+Verified against the KanIDM docs (`book/src`) and source (`proto`, `server/core/src/https`) at 1.13.0-dev. Re-check against the server version in use; the API is versioned `/v1` but still moves.
+
+## Transport
+
+- HTTPS only. Default `127.0.0.1:8443`. The `domain` and `origin` server settings must match or WebAuthn and OAuth2 break.
+- JSON bodies. Schema: `/docs/v1/openapi.json`, UI at `/docs/swagger-ui`.
+- `GET /status` needs no auth and returns `true` when ready.
+- Response headers: `X-KANIDM-OPID` (request id, log it), `X-KANIDM-VERSION`.
+
+## Authentication
+
+- `POST /v1/auth`, a state machine. Steps: `{"step":{"init":"<name>"}}` or `init2` (`username`, `issue`: `token`|`cookie`, `privileged`), then `{"step":{"begin":"<mech>"}}`, then `{"step":{"cred":{"password":"..."}}}` (also `totp`, `backupcode`, `securitykey`, `passkey`, `anonymous`).
+- The first answer sets the `X-KANIDM-AUTH-SESSION-ID` header; send it on every later step.
+- States: `choose` (mechanisms), `continue` (allowed challenges), `denied`, `success` (the bearer token). Mechanisms: `anonymous`, `password`, `passwordbackupcode`, `passwordmfa` (TOTP), `passwordsecuritykey`, `passkey`, `oauth2trust`.
+- Use the token as `Authorization: Bearer <token>`. `GET /v1/auth/valid` checks it; `POST /v1/logout` ends it.
+- A user token is a compact JWS. Its payload has `expiry` (unix seconds, omitted if none) and `purpose`: `"readonly"` or `{"readwrite":{"expiry":N}}`. The app reads it for display only (`session.go`).
+- Service accounts use an API token (`/v1/service_account/{id}/_api_token`): read-only unless generated with read-write.
+
+## Privilege model
+
+- Sessions are read-only by default. `POST /v1/reauth` (or `init2` with `privileged: true`) gives write access for `privilege-expiry` (at most 1 hour), then it drops back. A write without it is a 403.
+- Roles: `admin` (config, schema, integrations; not people), `idm_admin` (people, groups), `idm_high_privilege` (taint that stops service desk resetting those accounts). Anonymous sees little and no PII.
+
+## Endpoints the app will use
+
+Ids in paths are name, SPN or uuid; prefer uuid.
+
+| Area | Routes |
+|---|---|
+| Self | `/v1/self`, `/v1/self/_applinks` |
+| Persons | `/v1/person`, `/v1/person/{id}`, `.../_attr/{attr}`, `/v1/person/_search/{id}`, `.../_unix`, `.../_ssh_pubkeys`, `.../_credential/_status`, `.../_credential/_update_intent[/{ttl}]` (reset token), `.../_update_intent_send` (email) |
+| Service accounts | `/v1/service_account`, `.../{id}`, `.../_api_token[/{token_id}]`, `.../_credential/_generate`, `.../_into_person` |
+| Groups | `/v1/group`, `/v1/group/{id}`, `.../_attr/member`, `.../_unix` (POSIX) |
+| OAuth2 clients | `/v1/oauth2` (`/_basic`, `/_public` to create), `/v1/oauth2/{rs}`, `.../_basic_secret`, `.../_scopemap/{group}`, `.../_sup_scopemap/{group}`, `.../_claimmap/...`, `.../_image` |
+| Recycle bin | `/v1/recycle_bin`, `.../{id}`, `.../{id}/_revive` (deleted entries kept up to a week) |
+| System | `/v1/domain` (unused: domain settings are out of scope), `/v1/system/_attr/{attr}` (denied names, password badlist), `/v1/schema` |
+| Sync | `/v1/sync_account` and friends (FreeIPA/LDAP import) |
+| Raw | `/v1/raw/{create,search,modify,delete}` (generic entries; avoid) |
+
+## Other facts
+
+- Built-in entries have UUIDs starting `00000000-0000-0000-0000-` (`server/lib/src/constants/uuids.rs`); user-created ones do not. Names are no guide: `admin`, `anonymous`, `system_admins` and `domain_admins` lack the `idm_` prefix.
+- POSIX cannot be disabled: `_unix` has POST only and the CLI only `set` (checked in source, 2026-12-22). A raw modify removing the class needs rights the unix admin role lacks; do not build on it.
+- LDAPS (`:636`) is read-only; StartTLS is unsupported. Not used by this app.
+- Account policy lives on groups (auth expiry, credential type minimum, password length, privilege expiry, WebAuthn CA lists).
+- The `kanidm` CLI keeps tokens in `~/.cache/kanidm_tokens` and config in `~/.config/kanidm`; this app does not read them (see decisions.md).
+
+## Write formats (not yet verified against a server)
+
+Taken from the client sources; confirm each, then move it above.
+
+- Writes answer 200. A plain `DELETE` sends `[]`.
+- `_attr`: `PUT` replaces, `POST` appends, `DELETE` with values removes those (group and OAuth2 only; accounts purge the attribute).
+- OAuth2 clients are changed with `PATCH` and addressed by name; there is no per-attribute `GET`.
+- SSH key values read back as `tag: key`; scope maps as `group@domain: {"openid", "email"}`.
+- Validity: `account_expire`, `account_valid_from`, RFC 3339.
+- Account policy needs class `account_policy` on the group.

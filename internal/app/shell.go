@@ -1,0 +1,173 @@
+package app
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/DemiCloud/DemiGlass/ui"
+)
+
+// Root is the whole window: menu bar, tab strip, then the selected tab. Pass
+// it to the toolkit as Config.Root and call Start before the app runs.
+
+// Start binds the root to the app, builds the tabs and connects to the default
+// cluster.
+func (r *Root) Start(a *ui.App) {
+	r.app = a
+	r.title = ui.TitleBar{Icon: Icon(), Menu: &r.menu, Tip: strings.TrimSpace("Kanidm Admin " + r.Version)}
+	r.openCache()
+	r.overview = &overview{r: r}
+	users, groups := newUsersPage(r), newGroupsPage(r)
+	r.users, r.groups = users, groups
+	r.pages = []*listPage{nil, users, groups, newClientsPage(r), newRecyclePage(r)}
+	r.tabs = ui.Tabs{Titles: []string{"Overview", "Users", "Groups", "Clients", "Recycle bin"}}
+	r.tabs.Pages = []ui.View{r.overview}
+	for _, p := range r.pages[1:] {
+		r.tabs.Pages = append(r.tabs.Pages, p)
+	}
+	r.loadState()
+	if cl, ok := r.cfg.DefaultCluster(); ok {
+		r.Connect(cl)
+	}
+}
+
+// page is the selected list page, or nil on the overview.
+func (r *Root) page() *listPage { return r.pages[r.tabs.Selected] }
+
+// HitTest is the window's ui.Config.HitTest: the menu row doubles as the title
+// bar.
+func (r *Root) HitTest(x, y int32) int { return r.title.HitTest(x, y) }
+
+// Draw implements ui.View.
+func (r *Root) Draw(c *ui.Canvas, rect ui.Rect) {
+	if r.app == nil {
+		return // a frame before Start
+	}
+	h := c.Rows(36, 1)
+	r.menu.Menus = r.menus()
+	r.title.Draw(c, ui.Rect{X: rect.X, Y: rect.Y, W: rect.W, H: h})
+	r.tabs.Draw(c, ui.Rect{X: rect.X, Y: rect.Y + h, W: rect.W, H: rect.H - h})
+	r.saveState()
+}
+
+// Event implements ui.View.
+func (r *Root) Event(e ui.Event) bool {
+	if r.app == nil {
+		return false
+	}
+	if r.menu.Event(e) {
+		return true
+	}
+	if e.Kind == ui.EventKey && e.Key == ui.KeyF5 {
+		r.refresh()
+		return true
+	}
+	return r.tabs.Event(e)
+}
+
+// refresh reloads the selected tab.
+func (r *Root) refresh() {
+	if p := r.page(); p != nil {
+		p.reload()
+	} else {
+		r.overview.probe()
+		r.overview.reload()
+	}
+}
+
+func (r *Root) menus() []ui.Menu {
+	return []ui.Menu{
+		{Label: "&File", Items: r.fileMenu()},
+		{Label: "&Edit", Items: r.editMenu()},
+		{Label: "&View", Items: r.viewMenu()},
+		{Label: "&Help", Items: []ui.MenuItem{
+			{Label: "Connection &status...", Do: r.status},
+			{Separator: true},
+			{Label: "&About Kanidm Admin", Do: r.about},
+		}},
+	}
+}
+
+func (r *Root) fileMenu() []ui.MenuItem {
+	active, st, _ := r.snapshot()
+	var conn []ui.MenuItem
+	for _, cl := range r.cfg.Clusters {
+		cl := cl
+		it := ui.MenuItem{Label: cl.Name, Do: func() { r.Connect(cl) }}
+		if cl.Name == active {
+			it.Label = fmt.Sprintf("%s (%s)", cl.Name, st)
+			it.Dot = st.dot()
+		}
+		conn = append(conn, it)
+	}
+	if len(conn) == 0 {
+		conn = []ui.MenuItem{{Label: "No clusters configured", Disabled: true}}
+	}
+	_, known := r.cfg.Cluster(active)
+	return []ui.MenuItem{
+		{Label: "&Connect", Sub: conn},
+		{Label: "&Disconnect", Disabled: active == "", Do: r.Disconnect},
+		{Separator: true},
+		{Label: "&Add cluster...", Do: func() { r.editCluster("") }},
+		{Label: "&Edit cluster...", Disabled: !known, Do: func() { r.editCluster(active) }},
+		{Label: "&Remove cluster...", Disabled: !known, Do: func() { r.removeCluster(active) }},
+		{Separator: true},
+		{Label: "&Quit", Do: r.app.Quit},
+	}
+}
+
+// editMenu offers what can be done on the selected tab: create, and act on the
+// selected entry.
+func (r *Root) editMenu() []ui.MenuItem {
+	p := r.page()
+	if p == nil {
+		return []ui.MenuItem{{Label: "Nothing to edit", Disabled: true}}
+	}
+	create := p.newItems()
+	items := []ui.MenuItem{
+		{Label: "&New", Disabled: create == nil, Sub: create},
+		{Label: "&Find", Do: func() { p.find = true }},
+		{Separator: true},
+	}
+	e, ok := p.current()
+	if !ok {
+		return append(items, ui.MenuItem{Label: "Nothing selected", Disabled: true})
+	}
+	return append(items, p.entryMenu(p.cluster, e)...)
+}
+
+func (r *Root) viewMenu() []ui.MenuItem {
+	var items []ui.MenuItem
+	for i, title := range r.tabs.Titles {
+		items = append(items, ui.MenuItem{Label: title, Radio: true, Checked: i == r.tabs.Selected, Do: func() { r.tabs.Select(i) }})
+	}
+	var columns []ui.MenuItem
+	if p := r.page(); p != nil && !p.inTree() {
+		columns = p.table.ColumnItems()
+	}
+	flip := func(on *bool) func() {
+		return func() {
+			*on = !*on
+			r.users.apply()
+			r.groups.apply()
+		}
+	}
+	return append(items,
+		ui.MenuItem{Separator: true},
+		ui.MenuItem{Label: "&Refresh", Shortcut: "F5", Do: r.refresh},
+		ui.MenuItem{Label: "&Columns", Disabled: columns == nil, Sub: columns},
+		ui.MenuItem{Separator: true},
+		ui.MenuItem{Label: "Show service &accounts", Checked: r.prefs.ServiceAccounts, Do: flip(&r.prefs.ServiceAccounts)},
+		ui.MenuItem{Label: "Show &built-in entries", Checked: r.prefs.BuiltIns, Do: flip(&r.prefs.BuiltIns)},
+		ui.MenuItem{Label: "Group &tree", Checked: r.prefs.GroupTree, Do: flip(&r.prefs.GroupTree)},
+	)
+}
+
+func (r *Root) about() {
+	r.app.About(ui.AboutInfo{
+		Name:        "Kanidm Admin",
+		Version:     r.Version,
+		Description: "Config: " + r.cfg.Path,
+		URL:         "https://github.com/DemiCloud/kanidm-admin",
+	})
+}

@@ -1,0 +1,36 @@
+package kanidm
+
+import (
+	"encoding/base64"
+	"testing"
+	"time"
+)
+
+func TestParseSession(t *testing.T) {
+	now := time.Unix(1000, 0)
+	jws := func(payload string) string {
+		return "h." + base64.RawURLEncoding.EncodeToString([]byte(payload)) + ".s"
+	}
+	tests := []struct {
+		name      string
+		token     string
+		ok, write bool
+	}{
+		{"read-only", jws(`{"expiry":2000,"purpose":"readonly"}`), true, false},
+		{"write", jws(`{"expiry":2000,"purpose":{"readwrite":{"expiry":1500}}}`), true, true},
+		{"write lapsed", jws(`{"expiry":2000,"purpose":{"readwrite":{"expiry":900}}}`), true, false},
+		{"write, no limit", jws(`{"purpose":{"readwrite":{}}}`), true, true},
+		{"session expired", jws(`{"expiry":900,"purpose":{"readwrite":{}}}`), true, false},
+		{"no purpose", jws(`{"expiry":2000}`), false, false},
+		{"not a jws", "opaque", false, false},
+		{"bad base64", "a.!!.c", false, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s, ok := ParseSession(tc.token)
+			if ok != tc.ok || s.CanWrite(now) != tc.write {
+				t.Errorf("ok = %v, write = %v; want %v, %v", ok, s.CanWrite(now), tc.ok, tc.write)
+			}
+		})
+	}
+}

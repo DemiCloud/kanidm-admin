@@ -1,0 +1,209 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/DemiCloud/DemiGlass/ui"
+	"github.com/DemiCloud/kanidm-admin/internal/kanidm"
+)
+
+// authenticate runs the auth state machine for user. code is the optional
+// one-time code (TOTP or backup code).
+func authenticate(ctx context.Context, c *kanidm.Client, user, pass, code string, privileged bool) (string, error) {
+	a, st, err := c.StartAuth(ctx, user, privileged)
+	if err != nil {
+		return "", err
+	}
+	has := func(list []string, s string) bool {
+		for _, x := range list {
+			if x == s {
+				return true
+			}
+		}
+		return false
+	}
+	mech := ""
+	switch {
+	case code != "" && has(st.Choose, "passwordmfa"):
+		mech = "passwordmfa"
+	case has(st.Choose, "password"):
+		mech = "password"
+	case has(st.Choose, "passwordmfa"):
+		return "", errors.New("this account needs a one-time code")
+	default:
+		return "", fmt.Errorf("unsupported sign-in methods: %s", strings.Join(st.Choose, ", "))
+	}
+	st, err = a.Begin(ctx, mech)
+	for i := 0; err == nil && i < 4; i++ {
+		switch {
+		case st.Finished:
+			return st.Token, nil
+		case st.Denied != "":
+			return "", errors.New(st.Denied)
+		case has(st.Allowed, "totp"):
+			n, e := strconv.Atoi(strings.TrimSpace(code))
+			if e != nil {
+				return "", errors.New("enter the six-digit code")
+			}
+			st, err = a.Cred(ctx, "totp", n)
+		case has(st.Allowed, "password"):
+			st, err = a.Cred(ctx, "password", pass)
+		default:
+			return "", fmt.Errorf("unsupported credential: %s", strings.Join(st.Allowed, ", "))
+		}
+	}
+	if err != nil {
+		return "", err
+	}
+	if st.Finished {
+		return st.Token, nil
+	}
+	if st.Denied != "" {
+		return "", errors.New(st.Denied)
+	}
+	return "", errors.New("sign-in did not finish")
+}
+
+// login opens the sign-in dialog. privileged asks for a write session.
+// done runs on the UI goroutine after a successful sign-in.
+func (r *Root) login(privileged bool, done func()) {
+	title := "Sign in"
+	if privileged {
+		title = "Enter write mode"
+	}
+	name, secret := text("Username", r.cfg.User, "username"), secretText("Password")
+	otp := text("One-time code", "", "only if enabled")
+	user, pass, code := &name.field, &secret.field, &otp.field
+	form := &formView{inputs: []*input{name, secret, otp}}
+	if user.Text != "" {
+		form.first = 1
+	}
+	var d *ui.Dialog
+	busy := false
+	submit := func() {
+		if busy {
+			return
+		}
+		r.mu.Lock()
+		client := r.client
+		r.mu.Unlock()
+		if client == nil {
+			d.Close()
+			return
+		}
+		busy, form.note = true, "Signing in..."
+		u, p, c := strings.TrimSpace(user.Text), pass.Text, code.Text
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			tok, err := authenticate(ctx, client, u, p, c, privileged)
+			r.app.Post(func() {
+				busy = false
+				if err != nil {
+					form.note = err.Error()
+					pass.Text = ""
+					return
+				}
+				d.Close()
+				r.setToken(tok, privileged)
+				if done != nil {
+					done()
+				}
+			})
+		}()
+	}
+	pass.OnEnter, code.OnEnter, user.OnEnter = submit, submit, submit
+	d = &ui.Dialog{Title: title, Body: form, BodySize: ui.Size{W: 440, H: formHeight(3)}}
+	d.Right = []ui.DialogButton{
+		{Label: "Cancel", Cancel: true},
+		{Label: "OK", Default: true, Keep: true, Do: submit},
+	}
+	d.Open(r.app)
+}
+
+// setToken switches the active client to token. Only a read-only token is
+// cached; a write-mode one stays in memory.
+func (r *Root) setToken(token string, write bool) {
+	r.mu.Lock()
+	r.client = r.client.WithToken(token)
+	r.write = write
+	key, client, cache := r.cacheKey(), r.client, r.cache
+	r.mu.Unlock()
+	if cache != nil && !write {
+		_ = cache.Put(key, token)
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		self, err := client.Self(ctx)
+		r.app.Post(func() {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if r.client == client && err == nil {
+				r.who = self.SPN
+			}
+		})
+	}()
+}
+
+// Reauth asks for write mode when err says the session is read-only, then
+// runs retry. It reports whether err was a write-mode problem; if not, the
+// caller handles err itself.
+func (r *Root) Reauth(err error, retry func()) bool {
+	if !kanidm.NeedsWrite(err) {
+		return false
+	}
+	r.login(true, retry)
+	return true
+}
+
+// resume runs once the server answers: use a token already held (flag or
+// cache) if it still works, else ask the user to sign in.
+func (r *Root) resume(client *kanidm.Client) {
+	tok := client.Token()
+	r.mu.Lock()
+	name, key, cache := r.active, r.cacheKey(), r.cache
+	r.mu.Unlock()
+	if tok == "" && cache != nil {
+		tok = cache.Get(key)
+		client = client.WithToken(tok)
+	}
+	if tok == "" {
+		r.app.Post(func() { r.login(false, nil) })
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	self, err := client.Self(ctx)
+	r.app.Post(func() {
+		r.mu.Lock()
+		if r.active != name {
+			r.mu.Unlock()
+			return
+		}
+		if err == nil {
+			r.client, r.who = client, self.SPN
+			r.mu.Unlock()
+			return
+		}
+		r.mu.Unlock()
+		if cache != nil {
+			_ = cache.Put(key, "")
+		}
+		r.login(false, nil)
+	})
+}
+
+// cacheKey identifies the active cluster in the token cache by its URL, so
+// renaming a cluster in the config keeps its session. Caller holds r.mu.
+func (r *Root) cacheKey() string {
+	if cl, ok := r.cfg.Cluster(r.active); ok {
+		return cl.URL
+	}
+	return r.active
+}

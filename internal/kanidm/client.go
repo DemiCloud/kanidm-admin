@@ -1,0 +1,151 @@
+// Package kanidm is a small client for the KanIDM REST API (/v1/...).
+// It has no UI imports: the GUI and the TUI both sit on top of it.
+// Endpoint list and auth flow: docs/dev/kanidm-api.md.
+package kanidm
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+)
+
+// Options configure a Client.
+type Options struct {
+	BaseURL  string // https://idm.example.com
+	CAPath   string // PEM bundle to trust, for a private CA; empty is the system pool
+	Token    string // bearer token (user session or service-account API token)
+	Insecure bool   // skip certificate verification; development only
+	Timeout  time.Duration
+	Nodes    []string // per-node URLs, tried when BaseURL cannot be reached
+}
+
+// Client talks to one KanIDM deployment.
+type Client struct {
+	urls  []string // the global URL first, then the nodes
+	route *route   // shared by copies of the client
+	token string
+	http  *http.Client
+}
+
+// New returns a client for opts. It does not contact the server.
+func New(opts Options) (*Client, error) {
+	var urls []string
+	for _, raw := range append([]string{opts.BaseURL}, opts.Nodes...) {
+		u, err := url.Parse(strings.TrimRight(raw, "/"))
+		if err != nil || u.Scheme == "" || u.Host == "" {
+			return nil, fmt.Errorf("kanidm: bad server URL %q", raw)
+		}
+		urls = append(urls, u.String())
+	}
+	tc := &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: opts.Insecure}
+	if opts.CAPath != "" {
+		pem, err := os.ReadFile(opts.CAPath)
+		if err != nil {
+			return nil, fmt.Errorf("kanidm: read CA: %w", err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pem) {
+			return nil, fmt.Errorf("kanidm: no certificates in %s", opts.CAPath)
+		}
+		tc.RootCAs = pool
+	}
+	to := opts.Timeout
+	if to <= 0 {
+		to = 15 * time.Second
+	}
+	return &Client{
+		urls:  urls,
+		route: &route{},
+		token: opts.Token,
+		http: &http.Client{Timeout: to, Transport: &http.Transport{
+			TLSClientConfig: tc,
+			Proxy:           http.ProxyFromEnvironment,
+			DialContext:     (&net.Dialer{Timeout: 4 * time.Second}).DialContext,
+		}},
+	}, nil
+}
+
+// Error is a non-2xx answer from the server.
+type Error struct {
+	Status int
+	Body   string
+}
+
+func (e *Error) Error() string { return fmt.Sprintf("kanidm: HTTP %d: %s", e.Status, e.Body) }
+
+// do sends method path with an optional JSON body and decodes a JSON answer
+// into out (nil to discard).
+func (c *Client) do(ctx context.Context, method, path string, in, out any) error {
+	_, err := c.doH(ctx, method, path, nil, in, out)
+	return err
+}
+
+// doH is do with extra request headers; it returns the response headers.
+func (c *Client) doH(ctx context.Context, method, path string, hdr map[string]string, in, out any) (http.Header, error) {
+	var body []byte
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return nil, err
+		}
+		body = b
+	}
+	resp, err := c.roundTrip(ctx, method, path, hdr, body)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode/100 != 2 {
+		return resp.Header, &Error{Status: resp.StatusCode, Body: strings.TrimSpace(string(data))}
+	}
+	if out == nil || len(data) == 0 {
+		return resp.Header, nil
+	}
+	return resp.Header, json.Unmarshal(data, out)
+}
+
+// Token returns the bearer token in use.
+func (c *Client) Token() string { return c.token }
+
+// WithToken returns a copy of c that authenticates with token.
+func (c *Client) WithToken(token string) *Client {
+	n := *c
+	n.token = token
+	return &n
+}
+
+// NeedsWrite reports whether err is a 403, which on KanIDM usually means the
+// session is read-only and must re-authenticate to write.
+func NeedsWrite(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Status == http.StatusForbidden
+}
+
+// Status reports whether the server answers /status (no auth needed) and the
+// version it advertises, which may be empty.
+func (c *Client) Status(ctx context.Context) (version string, err error) {
+	var ok bool
+	h, err := c.doH(ctx, http.MethodGet, "/status", nil, nil, &ok)
+	version = h.Get("X-KANIDM-VERSION")
+	if err != nil {
+		return version, err
+	}
+	if !ok {
+		return version, errors.New("kanidm: server reports not ready")
+	}
+	return version, nil
+}

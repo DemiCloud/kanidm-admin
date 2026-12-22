@@ -1,0 +1,257 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/DemiCloud/DemiGlass/ui"
+	"github.com/DemiCloud/kanidm-admin/internal/kanidm"
+)
+
+// signedIn returns the active cluster and its client, or nil before sign-in.
+func (r *Root) signedIn() (string, *kanidm.Client) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.who == "" {
+		return r.active, nil
+	}
+	return r.active, r.client
+}
+
+// column is a table column and how to read it from an entry.
+type column struct {
+	title  string
+	width  int
+	value  func(e kanidm.Entry) string
+	edit   string // attribute a double click edits; "" opens the row
+	hidden bool   // until chosen under View > Columns
+}
+
+func attr(name string) func(kanidm.Entry) string {
+	return func(e kanidm.Entry) string { return e.Get(name) }
+}
+
+// listPage is a tab with a searchable table of entries and actions on the
+// chosen one.
+type listPage struct {
+	r       *Root
+	cluster string         // cluster the rows came from
+	client  *kanidm.Client // signed-in client the rows were asked with
+	gen     int            // r.gen when they were asked
+	all     []kanidm.Entry // everything loaded
+	rows    []kanidm.Entry // what the filters keep
+	loading bool
+	err     string
+
+	search ui.Field
+	table  ui.Table
+	find   bool // focus the search field on the next frame
+
+	load    func(ctx context.Context, c *kanidm.Client) ([]kanidm.Entry, error)
+	actions func(cluster string, e kanidm.Entry) []ui.MenuItem
+	open    func(cluster string, e kanidm.Entry) // double click or Enter; may be nil
+	create  func(cluster string) []ui.MenuItem   // nil: nothing can be created here
+	keep    func(e kanidm.Entry) bool            // nil: every entry is shown
+	tree    *tree                                // optional alternative to the table
+}
+
+func newListPage(r *Root, columns []column) *listPage {
+	p := &listPage{r: r}
+	cols := make([]ui.Column, len(columns))
+	for i, c := range columns {
+		cols[i] = ui.Column{Title: c.title, Width: c.width, Hidden: c.hidden}
+	}
+	p.table = ui.Table{
+		Columns: cols,
+		Len:     func() int { return len(p.rows) },
+		Cell:    func(row, col int) string { return columns[col].value(p.rows[row]) },
+		Key:     func(row int) string { return p.rows[row].Get("uuid") },
+		OnOpenCell: func(row, col int) {
+			e := p.rows[row]
+			switch {
+			case col >= 0 && columns[col].edit != "" && p.client != nil:
+				p.r.editCell(p.cluster, e, columns[col].title, columns[col].edit)
+			case p.open != nil:
+				p.open(p.cluster, e)
+			default:
+				p.details(e)
+			}
+		},
+		OnMenu: func(row int) []ui.MenuItem {
+			if row < 0 {
+				return p.newItems()
+			}
+			return p.entryMenu(p.cluster, p.rows[row])
+		},
+	}
+	p.table.SortBy(0, false)
+	p.search = ui.Field{Placeholder: "Search", OnChange: func() { p.table.SetFilter(p.search.Text) }}
+	return p
+}
+
+func (p *listPage) newItems() []ui.MenuItem {
+	if p.create == nil || p.client == nil {
+		return nil
+	}
+	return p.create(p.cluster)
+}
+
+// entryMenu is what can be done with one entry.
+func (p *listPage) entryMenu(cluster string, e kanidm.Entry) []ui.MenuItem {
+	items := []ui.MenuItem{{Label: "Details...", Do: func() { p.details(e) }}}
+	if p.actions != nil && p.client != nil {
+		items = append(append(items, ui.MenuItem{Separator: true}), p.actions(cluster, e)...)
+	}
+	return items
+}
+
+// details shows every attribute of an entry.
+func (p *listPage) details(e kanidm.Entry) {
+	d := &ui.Dialog{Title: e.Get("name"), Body: newTextView(describe(e)), BodySize: ui.Size{W: 620, H: 420}}
+	d.Right = []ui.DialogButton{{Label: "Close", Default: true, Cancel: true}}
+	d.Open(p.r.app)
+}
+
+// inTree reports whether the tree is shown instead of the table.
+func (p *listPage) inTree() bool { return p.tree != nil && p.r.prefs.GroupTree }
+
+// current is the chosen entry.
+func (p *listPage) current() (kanidm.Entry, bool) {
+	if p.inTree() {
+		return p.tree.current()
+	}
+	if s := p.table.Selected(); len(s) > 0 && s[0] < len(p.rows) {
+		return p.rows[s[0]], true
+	}
+	return kanidm.Entry{}, false
+}
+
+// sync reloads when the session or the data changed since the last frame.
+func (p *listPage) sync() {
+	cluster, client := p.r.signedIn()
+	if cluster != p.cluster {
+		p.cluster, p.all, p.err = cluster, nil, ""
+		p.apply()
+	}
+	if client != p.client || (client != nil && p.gen != p.r.gen) {
+		p.client, p.loading = client, false
+		if client != nil {
+			p.reload()
+		}
+	}
+}
+
+// apply recomputes the shown rows.
+func (p *listPage) apply() {
+	p.rows = p.rows[:0]
+	for _, e := range p.all {
+		if (p.r.prefs.BuiltIns || !builtin(e)) && (p.keep == nil || p.keep(e)) {
+			p.rows = append(p.rows, e)
+		}
+	}
+	p.table.Refresh()
+	if p.tree != nil {
+		p.tree.build(p.rows)
+	}
+}
+
+func (p *listPage) reload() {
+	client, gen := p.client, p.r.gen
+	if client == nil {
+		return
+	}
+	p.gen, p.loading, p.err = gen, true, ""
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		rows, err := p.load(ctx, client)
+		p.r.app.Post(func() {
+			if p.client != client || p.gen != gen { // superseded
+				return
+			}
+			p.loading = false
+			if err != nil {
+				p.err = err.Error()
+				var e *kanidm.Error
+				if errors.As(err, &e) && e.Status == http.StatusUnauthorized {
+					p.r.login(false, nil)
+				}
+				return
+			}
+			p.all = rows
+			p.apply()
+		})
+	}()
+}
+
+// summary is the line beside the search field.
+func (p *listPage) summary() string {
+	switch {
+	case p.client == nil:
+		return "Not signed in"
+	case p.loading:
+		return "Loading..."
+	case p.err != "":
+		return p.err
+	}
+	return fmt.Sprintf("%d of %d", p.table.Shown(), len(p.rows))
+}
+
+// describe lists an entry's attributes. Names starting with _ are ours.
+func describe(e kanidm.Entry) string {
+	names := make([]string, 0, len(e.Attrs))
+	for n := range e.Attrs {
+		if !strings.HasPrefix(n, "_") {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	var b strings.Builder
+	for _, n := range names {
+		b.WriteString(n + "\n")
+		for _, v := range e.Attrs[n] {
+			b.WriteString("  " + v + "\n")
+		}
+	}
+	return b.String()
+}
+
+// Draw implements ui.View.
+func (p *listPage) Draw(c *ui.Canvas, body ui.Rect) {
+	p.sync()
+	pad := c.Cols(8, 1)
+	y := body.Y + c.Rows(8, 0)
+	fw := c.Cols(220, 20)
+	if p.find {
+		p.find = false
+		c.Focus(&p.search)
+	}
+	c.Field(&p.search, body.X+pad, y, fw)
+	c.Text(p.summary(), body.X+pad+fw+pad, y+c.Rows(8, 0), 14, false, c.Theme().Text)
+
+	top := y + c.RowHeight() + c.Rows(8, 0)
+	area := ui.Rect{X: body.X, Y: top, W: body.W, H: body.Y + body.H - top}
+	if p.inTree() {
+		p.tree.view.Draw(c, area)
+	} else {
+		p.table.Draw(c, area)
+	}
+}
+
+// Event implements ui.View.
+func (p *listPage) Event(e ui.Event) bool {
+	if e.Kind == ui.EventKey && e.Key == ui.KeyEscape && p.search.Text != "" {
+		p.search.Set("")
+		p.table.SetFilter("")
+		return true
+	}
+	if p.inTree() {
+		return p.tree.view.Event(e)
+	}
+	return p.table.Event(e)
+}

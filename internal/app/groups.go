@@ -1,0 +1,251 @@
+package app
+
+import (
+	"context"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/DemiCloud/DemiGlass/ui"
+	"github.com/DemiCloud/kanidm-admin/internal/kanidm"
+)
+
+func newGroupsPage(r *Root) *listPage {
+	p := newListPage(r, []column{
+		{title: "Name", width: 220, value: attr("name"), edit: "name"},
+		{title: "Members", width: 100, value: func(e kanidm.Entry) string { return strconv.Itoa(len(e.Attrs["member"])) }, edit: "member"},
+		{title: "Description", width: 240, value: attr("description"), edit: "description"},
+		{title: "SPN", width: 260, value: attr("spn")},
+		{title: "Email", width: 220, value: attr("mail"), edit: "mail", hidden: true},
+		{title: "Managed by", width: 220, value: attr("entry_managed_by"), edit: "entry_managed_by", hidden: true},
+		{title: "POSIX", width: 70, value: posixFlag, edit: "gidnumber", hidden: true},
+		{title: "GID number", width: 120, value: attr("gidnumber"), edit: "gidnumber", hidden: true},
+		{title: "UUID", width: 300, value: attr("uuid"), hidden: true},
+	})
+	p.load = func(ctx context.Context, c *kanidm.Client) ([]kanidm.Entry, error) {
+		return loadKind(ctx, kanidm.Group, c.Groups)
+	}
+	p.create = func(cluster string) []ui.MenuItem {
+		return []ui.MenuItem{{Label: "Group...", Do: func() { r.newGroup(cluster) }}}
+	}
+	p.actions = func(cluster string, e kanidm.Entry) []ui.MenuItem {
+		do := func(label string, fn func(string, kanidm.Entry)) ui.MenuItem {
+			return ui.MenuItem{Label: label, Do: func() { fn(cluster, e) }}
+		}
+		return []ui.MenuItem{
+			do("Members...", r.members),
+			do("Edit...", r.editGroup),
+			do("POSIX...", r.posix),
+			do("Account policy...", r.accountPolicy),
+			{Separator: true},
+			do("Delete...", r.deleteEntry),
+		}
+	}
+	p.open = r.members
+	p.tree = newTree(p)
+	return p
+}
+
+func (r *Root) newGroup(cluster string) {
+	name := text("Name", "", "developers")
+	manager := text("Managed by", "", "empty: server default")
+	r.form("New group", "Create", func() string {
+		n := name.val()
+		if n == "" {
+			return "A name is required."
+		}
+		attrs := kanidm.Attrs{"name": {n}}
+		if m := manager.val(); m != "" {
+			attrs["entry_managed_by"] = []string{m}
+		}
+		r.run(cluster, "Create "+n, true, func(ctx context.Context, c *kanidm.Client) error {
+			return c.Create(ctx, kanidm.Group, attrs)
+		}, nil)
+		return ""
+	}, name, manager)
+}
+
+// editGroup changes attributes one by one: groups have no PATCH.
+func (r *Root) editGroup(cluster string, e kanidm.Entry) {
+	name := text("Name", e.Get("name"), "")
+	desc := text("Description", e.Get("description"), "")
+	mail := text("Email (first)", e.Get("mail"), "")
+	manager := text("Managed by", e.Get("entry_managed_by"), "")
+	r.form("Edit "+e.Get("name"), "Save", func() string {
+		if name.val() == "" {
+			return "Name cannot be empty."
+		}
+		want := map[string]string{
+			"description": desc.val(), "mail": mail.val(),
+			"entry_managed_by": manager.val(), "name": name.val(),
+		}
+		r.run(cluster, "Save "+e.Get("name"), true, func(ctx context.Context, c *kanidm.Client) error {
+			return setAttrs(ctx, c, e, want)
+		}, nil)
+		return ""
+	}, name, desc, mail, manager)
+}
+
+func (r *Root) members(cluster string, e kanidm.Entry) {
+	id, name := e.Get("uuid"), e.Get("name")
+	r.manage("Members of "+name, []ui.Column{{Title: "Member", Width: 600}},
+		func(ctx context.Context, c *kanidm.Client) ([]item, error) {
+			members, err := c.Attr(ctx, kanidm.Group, id, "member")
+			var out []item
+			for _, m := range members {
+				out = append(out, item{m, []string{m}})
+			}
+			return out, err
+		},
+		func() {
+			who := text("Members", "", "names, separated by spaces")
+			r.form("Add members to "+name, "Add", func() string {
+				list := who.list()
+				if len(list) == 0 {
+					return "Enter at least one name."
+				}
+				r.run(cluster, "Add members", true, func(ctx context.Context, c *kanidm.Client) error {
+					return c.AddAttr(ctx, kanidm.Group, id, "member", list...)
+				}, nil)
+				return ""
+			}, who)
+		},
+		func(member string) {
+			r.app.ConfirmDanger("Remove member", "Remove "+member+" from "+name+"?", func() {
+				r.run(cluster, "Remove member", true, func(ctx context.Context, c *kanidm.Client) error {
+					return c.RemoveAttr(ctx, kanidm.Group, id, "member", member)
+				}, nil)
+			})
+		})
+}
+
+// policy lists the account policy attributes a group can carry.
+var policy = []struct{ attr, label, hint string }{
+	{"authsession_expiry", "Session expiry (s)", "seconds"},
+	{"privilege_expiry", "Write mode expiry (s)", "seconds"},
+	{"auth_password_minimum_length", "Password min length", "characters"},
+	{"credential_type_minimum", "Minimum credential", "any, mfa, passkey, attested_passkey"},
+}
+
+func (r *Root) accountPolicy(cluster string, e kanidm.Entry) {
+	id := e.Get("uuid")
+	inputs := make([]*input, len(policy))
+	for i, a := range policy {
+		inputs[i] = text(a.label, e.Get(a.attr), a.hint+", empty: unset")
+	}
+	r.form("Account policy of "+e.Get("name"), "Save", func() string {
+		want, any := map[string]string{}, false
+		for i, a := range policy {
+			want[a.attr] = inputs[i].val()
+			any = any || want[a.attr] != ""
+		}
+		enable := any && !slices.Contains(e.Attrs["class"], "account_policy")
+		r.run(cluster, "Set account policy", true, func(ctx context.Context, c *kanidm.Client) error {
+			if enable {
+				if err := c.AddAttr(ctx, kanidm.Group, id, "class", "account_policy"); err != nil {
+					return err
+				}
+			}
+			return setAttrs(ctx, c, e, want)
+		}, nil)
+		return ""
+	}, inputs...)
+}
+
+// tree shows which groups contain which. A member of several groups appears
+// under each.
+type tree struct {
+	view  ui.Tree
+	page  *listPage
+	bySPN map[string]kanidm.Entry
+	entry map[*ui.TreeNode]string   // the group a node stands for
+	path  map[*ui.TreeNode][]string // an unopened group node's way down
+}
+
+func newTree(p *listPage) *tree {
+	t := &tree{page: p}
+	t.view.OnMenu = func(n *ui.TreeNode) []ui.MenuItem {
+		if e, ok := t.current(); ok && n != nil && p.client != nil {
+			return p.entryMenu(p.cluster, e)
+		}
+		return p.newItems()
+	}
+	t.view.OnActivate = func(*ui.TreeNode) {
+		if e, ok := t.current(); ok && p.client != nil {
+			p.open(p.cluster, e)
+		}
+	}
+	t.view.OnExpand = t.expand
+	return t
+}
+
+// expand fills a group node the first time it is opened.
+func (t *tree) expand(n *ui.TreeNode) {
+	path, ok := t.path[n]
+	if !ok {
+		return
+	}
+	members := slices.Clone(t.bySPN[t.entry[n]].Attrs["member"])
+	sort.Strings(members)
+	n.Children = nil
+	for _, m := range members {
+		n.Children = append(n.Children, t.node(m, path))
+	}
+}
+
+func (t *tree) current() (kanidm.Entry, bool) {
+	spn, ok := t.entry[t.view.Selected]
+	if !ok {
+		return kanidm.Entry{}, false
+	}
+	e, ok := t.bySPN[spn]
+	return e, ok
+}
+
+// build makes the top level: the groups that are in no other group.
+func (t *tree) build(groups []kanidm.Entry) {
+	t.bySPN, t.entry = map[string]kanidm.Entry{}, map[*ui.TreeNode]string{}
+	t.path = map[*ui.TreeNode][]string{}
+	for _, g := range groups {
+		t.bySPN[g.Get("spn")] = g
+	}
+	nested := map[string]bool{}
+	for _, g := range groups {
+		for _, m := range g.Attrs["member"] {
+			if m != g.Get("spn") {
+				nested[m] = true
+			}
+		}
+	}
+	var top []string
+	for spn := range t.bySPN {
+		if !nested[spn] {
+			top = append(top, spn)
+		}
+	}
+	sort.Strings(top)
+	t.view.Roots, t.view.Selected = nil, nil
+	for _, spn := range top {
+		t.view.Roots = append(t.view.Roots, t.node(spn, nil))
+	}
+}
+
+// node makes the node for a member; above are the groups on the way to it.
+func (t *tree) node(spn string, above []string) *ui.TreeNode {
+	name, _, _ := strings.Cut(spn, "@")
+	g, isGroup := t.bySPN[spn]
+	n := &ui.TreeNode{Text: name}
+	if !isGroup {
+		return n
+	}
+	t.entry[n] = spn
+	switch {
+	case slices.Contains(above, spn):
+		n.Text += " (cycle)"
+	case len(g.Attrs["member"]) > 0:
+		t.path[n] = append(slices.Clone(above), spn)
+		n.Lazy = true
+	}
+	return n
+}
