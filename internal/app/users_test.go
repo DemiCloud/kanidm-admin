@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -83,5 +84,24 @@ func TestSetAttrsPartial(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestValues(t *testing.T) {
+	e := kanidm.Entry{Attrs: kanidm.Attrs{"mail": {"alice@example.com", "a@example.org"}}}
+	for _, c := range []struct {
+		name, attr, v string
+		want          []string
+	}{
+		{"keeps other addresses", "mail", "new@example.com", []string{"new@example.com", "a@example.org"}},
+		{"clears only the first", "mail", "", []string{"a@example.org"}},
+		{"promotes without repeating", "mail", "a@example.org", []string{"a@example.org"}},
+		{"sets", "displayname", "Alice", []string{"Alice"}},
+		{"purges with an empty list", "displayname", "", []string{}},
+	} {
+		got := values(e, c.attr, c.v)
+		if got == nil || !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %#v, want %#v", c.name, got, c.want)
+		}
 	}
 }

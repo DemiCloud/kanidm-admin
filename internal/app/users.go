@@ -140,12 +140,8 @@ func (r *Root) userActions(cluster string, e kanidm.Entry) []ui.MenuItem {
 func changed(e kanidm.Entry, fields map[string]*input) kanidm.Attrs {
 	out := kanidm.Attrs{}
 	for name, in := range fields {
-		switch v := in.val(); {
-		case v == e.Get(name):
-		case v == "":
-			out[name] = []string{}
-		default:
-			out[name] = []string{v}
+		if v := in.val(); v != e.Get(name) {
+			out[name] = values(e, name, v)
 		}
 	}
 	return out
@@ -208,41 +204,53 @@ func posixFlag(e kanidm.Entry) string {
 	return "No"
 }
 
-// editCell edits the one thing a table column shows.
-func (r *Root) editCell(cluster string, e kanidm.Entry, title, name string) {
-	kind, id := e.Get(kindAttr), e.Get("uuid")
-	switch {
-	case name == "member":
+// inPlace reports whether a column of name is typed into the table itself.
+// The rest (members, POSIX, validity) take a dialog.
+func inPlace(e kanidm.Entry, name string) bool {
+	person := e.Get(kindAttr) == kanidm.Person
+	switch name {
+	case "name", "displayname", "description", "mail":
+		return true
+	case "legalname":
+		return person
+	case "entry_managed_by":
+		return !person
+	}
+	return false
+}
+
+// editCell opens the dialog for a column that is not typed in place.
+func (r *Root) editCell(cluster string, e kanidm.Entry, name string) {
+	switch name {
+	case "member":
 		r.members(cluster, e)
-		return
-	case name == "gidnumber" || name == "loginshell":
+	case "gidnumber", "loginshell":
 		r.posix(cluster, e)
-		return
-	case name == "account_valid_from" || name == "account_expire":
+	case "account_valid_from", "account_expire":
 		r.editValidity(cluster, e)
-		return
-	case name == "legalname" && kind != kanidm.Person,
-		name == "entry_managed_by" && kind == kanidm.Person:
+	default:
 		r.editAccount(cluster, e) // this kind of account has no such field
+	}
+}
+
+// saveCell writes what was typed into a cell.
+func (r *Root) saveCell(cluster string, e kanidm.Entry, name, v string) {
+	kind, id := e.Get(kindAttr), e.Get("uuid")
+	v = strings.TrimSpace(v)
+	what := "Save " + e.Get("name")
+	switch {
+	case v == e.Get(name):
+		return
+	case name == "name" && v == "":
+		r.app.Alert(what, "Name cannot be empty.")
 		return
 	}
-	in := text(title, e.Get(name), "")
-	r.form("Edit "+e.Get("name"), "Save", func() string {
-		v := in.val()
-		if v == e.Get(name) {
-			return ""
+	r.run(cluster, what, true, func(ctx context.Context, c *kanidm.Client) error {
+		if kind == kanidm.Group { // groups have no PATCH
+			return setAttrs(ctx, c, e, map[string]string{name: v})
 		}
-		if name == "name" && v == "" {
-			return "Name cannot be empty."
-		}
-		r.run(cluster, "Save "+e.Get("name"), true, func(ctx context.Context, c *kanidm.Client) error {
-			if kind == kanidm.Group { // groups have no PATCH
-				return setAttrs(ctx, c, e, map[string]string{name: v})
-			}
-			return c.Patch(ctx, kind, id, changed(e, map[string]*input{name: in}))
-		}, nil)
-		return ""
-	}, in)
+		return c.Patch(ctx, kind, id, kanidm.Attrs{name: values(e, name, v)})
+	}, nil)
 }
 
 // parseTime accepts RFC 3339, "2006-01-02 15:04" or "2006-01-02" (local) and
@@ -263,11 +271,20 @@ func parseTime(s string) (string, error) {
 }
 
 // values is s as an attribute value list: none when empty.
-func values(s string) []string {
-	if s == "" {
-		return nil
+func values(e kanidm.Entry, name, v string) []string {
+	out := []string{} // not nil: a PATCH needs [] to purge
+	if v != "" {
+		out = append(out, v)
 	}
-	return []string{s}
+	// Only the first address is shown and edited; the others are kept.
+	if name == "mail" && len(e.Attrs[name]) > 1 {
+		for _, old := range e.Attrs[name][1:] {
+			if old != v {
+				out = append(out, old)
+			}
+		}
+	}
+	return out
 }
 
 // setAttrs writes each attribute that differs from the entry; an empty value
@@ -286,7 +303,7 @@ func setAttrs(ctx context.Context, c *kanidm.Client, e kanidm.Entry, want map[st
 	})
 	names = slices.DeleteFunc(names, func(n string) bool { return want[n] == e.Get(n) })
 	for i, n := range names {
-		if err := c.SetAttr(ctx, kind, id, n, values(want[n])...); err != nil {
+		if err := c.SetAttr(ctx, kind, id, n, values(e, n, want[n])...); err != nil {
 			return partly(names[:i], names[i:], err)
 		}
 	}

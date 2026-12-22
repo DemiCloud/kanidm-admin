@@ -74,8 +74,9 @@ func newListPage(r *Root, columns []column) *listPage {
 		OnOpenCell: func(row, col int) {
 			e := p.rows[row]
 			switch {
+			case p.table.Editable(row, col): // the table edits it in place
 			case col >= 0 && columns[col].edit != "" && p.client != nil:
-				p.r.editCell(p.cluster, e, columns[col].title, columns[col].edit)
+				p.r.editCell(p.cluster, e, columns[col].edit)
 			case p.open != nil:
 				p.open(p.cluster, e)
 			default:
@@ -88,6 +89,12 @@ func newListPage(r *Root, columns []column) *listPage {
 			}
 			return p.entryMenu(p.cluster, p.rows[row])
 		},
+	}
+	p.table.Editable = func(row, col int) bool {
+		return col >= 0 && p.client != nil && inPlace(p.rows[row], columns[col].edit)
+	}
+	p.table.OnEdit = func(row, col int, text string) {
+		p.r.saveCell(p.cluster, p.rows[row], columns[col].edit, text)
 	}
 	p.table.SortBy(0, false)
 	p.search = ui.Field{Placeholder: "Search", OnChange: func() { p.table.SetFilter(p.search.Text) }}

@@ -33,12 +33,18 @@ func TestPages(t *testing.T) {
 		"/v1/recycle_bin":                          `[{"attrs":{"uuid":["d1"],"name":["carol"],"class":["person"]}}]`,
 	}
 	var mu sync.Mutex
-	var created string
+	var created, patched string
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/group" {
 			b, _ := io.ReadAll(r.Body)
 			mu.Lock()
 			created = string(b)
+			mu.Unlock()
+		}
+		if r.Method == http.MethodPatch && r.URL.Path == "/v1/person/p1" {
+			b, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			patched = string(b)
 			mu.Unlock()
 		}
 		w.Write([]byte(answers[r.URL.Path]))
@@ -160,6 +166,26 @@ func TestPages(t *testing.T) {
 	click("Close")
 
 	tab("Users")
+	click("Alice") // then F2 edits the cell in place
+	s.Key(ui.KeyF2)
+	s.Type("Alice Liddell")
+	shot("celledit")
+	s.Key(ui.KeyReturn)
+	for end := time.Now().Add(5 * time.Second); ; s.Frame() {
+		mu.Lock()
+		got := patched
+		mu.Unlock()
+		if got != "" {
+			if want := `{"attrs":{"displayname":["Alice Liddell"]}}`; got != want {
+				t.Errorf("patched %s, want %s", got, want)
+			}
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("cell never saved:\n%s", s.Dump())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	click("alice")
 	click("Edit")
 	click("Password reset link...")
