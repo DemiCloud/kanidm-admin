@@ -43,7 +43,7 @@ func newUsersPage(r *Root) *listPage {
 			return "Person"
 		}},
 		{title: "Display name", width: 220, value: attr("displayname"), edit: "displayname"},
-		{title: "POSIX", width: 70, value: posixFlag, edit: "gidnumber"},
+		{title: "POSIX", width: 70, value: posixFlag, edit: "posix"},
 		{title: "SPN", width: 280, value: attr("spn")},
 		{title: "Email", width: 220, value: attr("mail"), edit: "mail", hidden: true},
 		{title: "Legal name", width: 200, value: attr("legalname"), edit: "legalname", hidden: true},
@@ -204,8 +204,22 @@ func posixFlag(e kanidm.Entry) string {
 	return "No"
 }
 
-// inPlace reports whether a column of name is typed into the table itself.
-// The rest (members, POSIX, validity) take a dialog.
+// shells are offered for a login shell; any other path can be typed.
+var shells = []string{"/bin/bash", "/bin/sh", "/bin/zsh", "/usr/bin/fish", "/usr/sbin/nologin"}
+
+// choices is what a cell of name offers as a drop-down; free: other text too.
+func choices(name string) (items []string, free bool) {
+	switch name {
+	case "posix":
+		return []string{"No", "Yes"}, false
+	case "loginshell":
+		return shells, true
+	}
+	return nil, false
+}
+
+// inPlace reports whether a column of name is edited in the table itself.
+// The rest (members, validity) take a dialog.
 func inPlace(e kanidm.Entry, name string) bool {
 	person := e.Get(kindAttr) == kanidm.Person
 	switch name {
@@ -215,6 +229,10 @@ func inPlace(e kanidm.Entry, name string) bool {
 		return person
 	case "entry_managed_by":
 		return !person
+	case "posix": // one way: the server cannot take it away again
+		return !isPosix(e)
+	case "loginshell":
+		return e.Get(kindAttr) != kanidm.Group && isPosix(e)
 	}
 	return false
 }
@@ -224,7 +242,7 @@ func (r *Root) editCell(cluster string, e kanidm.Entry, name string) {
 	switch name {
 	case "member":
 		r.members(cluster, e)
-	case "gidnumber", "loginshell":
+	case "posix", "gidnumber", "loginshell":
 		r.posix(cluster, e)
 	case "account_valid_from", "account_expire":
 		r.editValidity(cluster, e)
@@ -233,12 +251,21 @@ func (r *Root) editCell(cluster string, e kanidm.Entry, name string) {
 	}
 }
 
-// saveCell writes what was typed into a cell.
+// saveCell writes what was typed or picked in a cell.
 func (r *Root) saveCell(cluster string, e kanidm.Entry, name, v string) {
 	kind, id := e.Get(kindAttr), e.Get("uuid")
 	v = strings.TrimSpace(v)
 	what := "Save " + e.Get("name")
 	switch {
+	case name == "posix":
+		if v == "Yes" {
+			r.app.ConfirmDanger("Enable POSIX", "Enable POSIX for "+e.Get("name")+" on "+cluster+"? It cannot be disabled again.", "Enable", func() {
+				r.run(cluster, what, true, func(ctx context.Context, c *kanidm.Client) error {
+					return c.UnixExtend(ctx, kind, id, nil, "")
+				}, nil)
+			})
+		}
+		return
 	case v == e.Get(name):
 		return
 	case name == "name" && v == "":
@@ -247,7 +274,14 @@ func (r *Root) saveCell(cluster string, e kanidm.Entry, name, v string) {
 	}
 	save := func() {
 		r.run(cluster, what, true, func(ctx context.Context, c *kanidm.Client) error {
-			if kind == kanidm.Group { // groups have no PATCH
+			if name == "loginshell" && v != "" {
+				gid, err := parseGID(e.Get("gidnumber")) // sent so it is not changed
+				if err != nil {
+					return err
+				}
+				return c.UnixExtend(ctx, kind, id, gid, v)
+			}
+			if kind == kanidm.Group || name == "loginshell" { // groups have no PATCH
 				return setAttrs(ctx, c, e, map[string]string{name: v})
 			}
 			return c.Patch(ctx, kind, id, kanidm.Attrs{name: values(e, name, v)})

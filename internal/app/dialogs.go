@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -74,6 +75,7 @@ type input struct {
 	label string
 	field ui.Field
 	sw    *ui.Switch
+	pick  *ui.Combo
 }
 
 func text(label, value, hint string) *input {
@@ -88,7 +90,27 @@ func toggle(label string, on bool) *input {
 	return &input{label: label, sw: &ui.Switch{On: on}}
 }
 
-func (in *input) val() string { return strings.TrimSpace(in.field.Text) }
+// unset is the drop-down item that stands for no value.
+const unset = "(unset)"
+
+// choice is a drop-down of options; a value not among them is kept as one.
+func choice(label, value string, options []string) *input {
+	items := append([]string{unset}, options...)
+	if value != "" && !slices.Contains(items, value) {
+		items = append(items, value)
+	}
+	return &input{label: label, pick: &ui.Combo{Items: items, Selected: max(slices.Index(items, value), 0)}}
+}
+
+func (in *input) val() string {
+	if in.pick == nil {
+		return strings.TrimSpace(in.field.Text)
+	}
+	if in.pick.Selected <= 0 {
+		return ""
+	}
+	return in.pick.Items[in.pick.Selected]
+}
 
 // list splits a field on spaces and commas.
 func (in *input) list() []string { return splitList(in.field.Text) }
@@ -120,6 +142,9 @@ func (f *formView) Draw(c *ui.Canvas, r ui.Rect) {
 		if in.sw != nil {
 			c.Label(in.label)
 			in.sw.Draw(c, r.X+lw, y)
+		} else if in.pick != nil {
+			c.Label(in.label)
+			in.pick.Draw(c, r.X+lw, y, r.W-lw)
 		} else {
 			c.Label(in.label)
 			// Before Field: a frame drops a focus it has not seen drawn.
@@ -139,7 +164,7 @@ func (f *formView) Draw(c *ui.Canvas, r ui.Rect) {
 
 func (f *formView) Event(e ui.Event) bool {
 	for _, in := range f.inputs {
-		if in.sw != nil && in.sw.Event(e) {
+		if in.sw != nil && in.sw.Event(e) || in.pick != nil && in.pick.Event(e) {
 			return true
 		}
 	}

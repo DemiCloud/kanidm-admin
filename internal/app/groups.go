@@ -20,7 +20,7 @@ func newGroupsPage(r *Root) *listPage {
 		{title: "SPN", width: 260, value: attr("spn")},
 		{title: "Email", width: 220, value: attr("mail"), edit: "mail", hidden: true},
 		{title: "Managed by", width: 220, value: attr("entry_managed_by"), edit: "entry_managed_by", hidden: true},
-		{title: "POSIX", width: 70, value: posixFlag, edit: "gidnumber", hidden: true},
+		{title: "POSIX", width: 70, value: posixFlag, edit: "posix", hidden: true},
 		{title: "GID number", width: 120, value: attr("gidnumber"), edit: "gidnumber", hidden: true},
 		{title: "UUID", width: 300, value: attr("uuid"), hidden: true},
 	})
@@ -122,17 +122,24 @@ func (r *Root) members(cluster string, e kanidm.Entry) {
 }
 
 // policy lists the account policy attributes a group can carry.
-var policy = []struct{ attr, label, hint string }{
-	{"authsession_expiry", "Session expiry (s)", "seconds"},
-	{"privilege_expiry", "Write mode expiry (s)", "seconds"},
-	{"auth_password_minimum_length", "Password min length", "characters"},
-	{"credential_type_minimum", "Minimum credential", "any, mfa, passkey, attested_passkey"},
+var policy = []struct {
+	attr, label, hint string
+	options           []string // a drop-down of these, not text
+}{
+	{"authsession_expiry", "Session expiry (s)", "seconds", nil},
+	{"privilege_expiry", "Write mode expiry (s)", "seconds", nil},
+	{"auth_password_minimum_length", "Password min length", "characters", nil},
+	{"credential_type_minimum", "Minimum credential", "", []string{"any", "mfa", "passkey", "attested_passkey"}},
 }
 
 func (r *Root) accountPolicy(cluster string, e kanidm.Entry) {
 	id := e.Get("uuid")
 	inputs := make([]*input, len(policy))
 	for i, a := range policy {
+		if a.options != nil {
+			inputs[i] = choice(a.label, e.Get(a.attr), a.options)
+			continue
+		}
 		inputs[i] = text(a.label, e.Get(a.attr), a.hint+", empty: unset")
 	}
 	r.form("Account policy of "+e.Get("name"), "Save", func() string {

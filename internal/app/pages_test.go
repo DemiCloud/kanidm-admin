@@ -128,6 +128,11 @@ func TestPages(t *testing.T) {
 	click("Edit")
 	click("Account policy...")
 	shot("policy")
+	click("(unset)")
+	wait("attested_passkey")
+	shot("policydrop")
+	s.Key(ui.KeyEscape)
+	s.Frame()
 	click("Cancel")
 	click("View")
 	click("Group tree")
@@ -200,6 +205,16 @@ func TestPages(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+	click("No") // the POSIX cell is a drop-down, and enabling asks first
+	s.Key(ui.KeyF2)
+	s.Frame()
+	shot("posixdrop")
+	click("Yes")
+	wait("cannot be disabled again")
+	shot("posixconfirm")
+	s.Key(ui.KeyEscape)
+	s.Frame()
+
 	click("alice")
 	click("Edit")
 	click("Password reset link...")

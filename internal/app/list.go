@@ -96,6 +96,7 @@ func newListPage(r *Root, columns []column) *listPage {
 	p.table.OnEdit = func(row, col int, text string) {
 		p.r.saveCell(p.cluster, p.rows[row], columns[col].edit, text)
 	}
+	p.table.Choices = func(_, col int) ([]string, bool) { return choices(columns[col].edit) }
 	p.table.SortBy(0, false)
 	p.search = ui.Field{Placeholder: "Search", OnChange: func() { p.table.SetFilter(p.search.Text) }}
 	return p
