@@ -45,7 +45,7 @@ func (r *Root) run(cluster, what string, changes bool, fn call, done func()) {
 					done()
 				}
 			case errors.As(err, &e) && e.Status == http.StatusUnauthorized:
-				r.login(false, retry)
+				r.expired(retry)
 			case kanidm.NeedsWrite(err) && !r.canWrite(client):
 				r.Reauth(err, retry)
 			default:

@@ -204,7 +204,7 @@ func (p *listPage) reload() {
 				p.err = err.Error()
 				var e *kanidm.Error
 				if errors.As(err, &e) && e.Status == http.StatusUnauthorized {
-					p.r.login(false, nil)
+					p.r.expired(nil)
 				}
 				return
 			}

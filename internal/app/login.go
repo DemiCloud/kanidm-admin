@@ -76,10 +76,25 @@ func (r *Root) login(privileged bool, done func()) {
 	if privileged {
 		title = "Enter write mode"
 	}
-	name, secret := text("Username", r.cfg.User, "username"), secretText("Password")
+	r.signIn(title, "", privileged, done)
+}
+
+// expired is login for a session the server no longer accepts.
+func (r *Root) expired(done func()) {
+	r.signIn("Session expired", "Sign in again to continue.", false, done)
+}
+
+func (r *Root) signIn(title, note string, privileged bool, done func()) {
+	user0 := r.cfg.User
+	if user0 == "" {
+		r.mu.Lock()
+		user0 = r.who
+		r.mu.Unlock()
+	}
+	name, secret := text("Username", user0, "username"), secretText("Password")
 	otp := text("One-time code", "", "only if enabled")
 	user, pass, code := &name.field, &secret.field, &otp.field
-	form := &formView{inputs: []*input{name, secret, otp}}
+	form := &formView{inputs: []*input{name, secret, otp}, note: note}
 	if user.Text != "" {
 		form.first = 1
 	}
@@ -192,10 +207,13 @@ func (r *Root) resume(client *kanidm.Client) {
 			return
 		}
 		r.mu.Unlock()
-		if cache != nil && kanidm.Rejected(err) {
-			_ = cache.Put(key, "")
+		// The saved token stays until a sign-in replaces it, so that the next
+		// start still says the session expired.
+		if kanidm.Rejected(err) {
+			r.expired(nil)
+			return
 		}
-		r.login(false, nil)
+		r.signIn("Sign in", "Could not check the saved session: "+err.Error(), false, nil)
 	})
 }
 
