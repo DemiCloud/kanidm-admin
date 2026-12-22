@@ -192,7 +192,7 @@ func (r *Root) resume(client *kanidm.Client) {
 			return
 		}
 		r.mu.Unlock()
-		if cache != nil {
+		if cache != nil && kanidm.Rejected(err) {
 			_ = cache.Put(key, "")
 		}
 		r.login(false, nil)

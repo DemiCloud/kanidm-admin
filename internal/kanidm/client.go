@@ -135,6 +135,13 @@ func NeedsWrite(err error) bool {
 	return errors.As(err, &e) && e.Status == http.StatusForbidden
 }
 
+// Rejected reports whether err means the server no longer accepts the token,
+// as opposed to the request failing for some other reason.
+func Rejected(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Status == http.StatusUnauthorized
+}
+
 // Status reports whether the server answers /status (no auth needed) and the
 // version it advertises, which may be empty.
 func (c *Client) Status(ctx context.Context) (version string, err error) {
