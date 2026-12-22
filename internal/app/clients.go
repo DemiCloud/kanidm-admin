@@ -15,15 +15,15 @@ func isPublic(e kanidm.Entry) bool { return slices.Contains(e.Attrs["class"], pu
 
 func newClientsPage(r *Root) *listPage {
 	p := newListPage(r, []column{
-		{title: "Name", width: 180, value: attr("name")},
+		{title: "Name", width: 180, value: attr("name"), edit: "name"},
 		{title: "Type", width: 100, value: func(e kanidm.Entry) string {
 			if isPublic(e) {
 				return "Public"
 			}
 			return "Confidential"
 		}},
-		{title: "Display name", width: 220, value: attr("displayname")},
-		{title: "Landing page", width: 300, value: attr("oauth2_rs_origin_landing")},
+		{title: "Display name", width: 220, value: attr("displayname"), edit: "displayname"},
+		{title: "Landing page", width: 300, value: attr("oauth2_rs_origin_landing"), edit: "oauth2_rs_origin_landing"},
 	})
 	p.load = func(ctx context.Context, c *kanidm.Client) ([]kanidm.Entry, error) {
 		entries, err := loadKind(ctx, kanidm.OAuth2, c.OAuth2Clients)
@@ -55,7 +55,6 @@ func newClientsPage(r *Root) *listPage {
 		}
 		return append(items, ui.MenuItem{Separator: true}, do("Delete...", r.deleteEntry))
 	}
-	p.open = r.editClient
 	return p
 }
 

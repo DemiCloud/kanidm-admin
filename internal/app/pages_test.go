@@ -215,6 +215,16 @@ func TestPages(t *testing.T) {
 	s.Key(ui.KeyEscape)
 	s.Frame()
 
+	spn := func() { click("alice@idm.example.com") }
+	spn() // a read-only cell: neither a second click nor Enter opens anything
+	spn()
+	s.Key(ui.KeyReturn)
+	s.Frame()
+	if s.Has("Cancel") || s.Has("Close") {
+		t.Errorf("a read-only cell opened a popup:\n%s", s.Dump())
+	}
+	shot("readonly")
+
 	click("alice")
 	click("Edit")
 	click("Password reset link...")

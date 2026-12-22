@@ -75,7 +75,6 @@ func newUsersPage(r *Root) *listPage {
 		}
 	}
 	p.actions = r.userActions
-	p.open = r.editAccount
 	return p
 }
 
@@ -218,37 +217,28 @@ func choices(name string) (items []string, free bool) {
 	return nil, false
 }
 
-// inPlace reports whether a column of name is edited in the table itself.
-// The rest (members, validity) take a dialog.
+// inPlace reports whether a column of name can be edited in the table. The
+// other cells are read-only.
 func inPlace(e kanidm.Entry, name string) bool {
-	person := e.Get(kindAttr) == kanidm.Person
+	kind := e.Get(kindAttr)
+	if kind == kanidm.OAuth2 {
+		return name == "name" || name == "displayname" || name == "oauth2_rs_origin_landing"
+	}
 	switch name {
-	case "name", "displayname", "description", "mail":
+	case "name", "displayname", "description", "mail", "account_valid_from", "account_expire":
 		return true
 	case "legalname":
-		return person
+		return kind == kanidm.Person
 	case "entry_managed_by":
-		return !person
+		return kind != kanidm.Person
 	case "posix": // one way: the server cannot take it away again
 		return !isPosix(e)
+	case "gidnumber":
+		return isPosix(e)
 	case "loginshell":
-		return e.Get(kindAttr) != kanidm.Group && isPosix(e)
+		return kind != kanidm.Group && isPosix(e)
 	}
 	return false
-}
-
-// editCell opens the dialog for a column that is not typed in place.
-func (r *Root) editCell(cluster string, e kanidm.Entry, name string) {
-	switch name {
-	case "member":
-		r.members(cluster, e)
-	case "posix", "gidnumber", "loginshell":
-		r.posix(cluster, e)
-	case "account_valid_from", "account_expire":
-		r.editValidity(cluster, e)
-	default:
-		r.editAccount(cluster, e) // this kind of account has no such field
-	}
 }
 
 // saveCell writes what was typed or picked in a cell.
@@ -256,6 +246,18 @@ func (r *Root) saveCell(cluster string, e kanidm.Entry, name, v string) {
 	kind, id := e.Get(kindAttr), e.Get("uuid")
 	v = strings.TrimSpace(v)
 	what := "Save " + e.Get("name")
+	if kind == kanidm.OAuth2 {
+		id = e.Get("name") // this API addresses clients by name
+	}
+	date := name == "account_valid_from" || name == "account_expire"
+	if date {
+		t, err := parseTime(v)
+		if err != nil {
+			r.app.Alert(what, err.Error())
+			return
+		}
+		v = t
+	}
 	switch {
 	case name == "posix":
 		if v == "Yes" {
@@ -268,20 +270,24 @@ func (r *Root) saveCell(cluster string, e kanidm.Entry, name, v string) {
 		return
 	case v == e.Get(name):
 		return
-	case name == "name" && v == "":
-		r.app.Alert(what, "Name cannot be empty.")
+	case v == "" && (name == "name" || name == "gidnumber"):
+		r.app.Alert(what, "This cannot be empty.")
 		return
 	}
 	save := func() {
 		r.run(cluster, what, true, func(ctx context.Context, c *kanidm.Client) error {
-			if name == "loginshell" && v != "" {
-				gid, err := parseGID(e.Get("gidnumber")) // sent so it is not changed
+			if name == "gidnumber" || name == "loginshell" && v != "" {
+				num, shell := e.Get("gidnumber"), v // the number is sent so it is kept
+				if name == "gidnumber" {
+					num, shell = v, ""
+				}
+				gid, err := parseGID(num)
 				if err != nil {
 					return err
 				}
-				return c.UnixExtend(ctx, kind, id, gid, v)
+				return c.UnixExtend(ctx, kind, id, gid, shell)
 			}
-			if kind == kanidm.Group || name == "loginshell" { // groups have no PATCH
+			if kind == kanidm.Group || name == "loginshell" || date { // groups have no PATCH
 				return setAttrs(ctx, c, e, map[string]string{name: v})
 			}
 			return c.Patch(ctx, kind, id, kanidm.Attrs{name: values(e, name, v)})

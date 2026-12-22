@@ -54,7 +54,8 @@ type listPage struct {
 
 	load    func(ctx context.Context, c *kanidm.Client) ([]kanidm.Entry, error)
 	actions func(cluster string, e kanidm.Entry) []ui.MenuItem
-	open    func(cluster string, e kanidm.Entry) // double click or Enter; may be nil
+	open    func(cluster string, e kanidm.Entry) // activating a tree node
+	muted   ui.RGBA                              // the colour of read-only cells
 	create  func(cluster string) []ui.MenuItem   // nil: nothing can be created here
 	keep    func(e kanidm.Entry) bool            // nil: every entry is shown
 	tree    *tree                                // optional alternative to the table
@@ -71,18 +72,6 @@ func newListPage(r *Root, columns []column) *listPage {
 		Len:     func() int { return len(p.rows) },
 		Cell:    func(row, col int) string { return columns[col].value(p.rows[row]) },
 		Key:     func(row int) string { return p.rows[row].Get("uuid") },
-		OnOpenCell: func(row, col int) {
-			e := p.rows[row]
-			switch {
-			case p.table.Editable(row, col): // the table edits it in place
-			case col >= 0 && columns[col].edit != "" && p.client != nil:
-				p.r.editCell(p.cluster, e, columns[col].edit)
-			case p.open != nil:
-				p.open(p.cluster, e)
-			default:
-				p.details(e)
-			}
-		},
 		OnMenu: func(row int) []ui.MenuItem {
 			if row < 0 {
 				return p.newItems()
@@ -92,6 +81,13 @@ func newListPage(r *Root, columns []column) *listPage {
 	}
 	p.table.Editable = func(row, col int) bool {
 		return col >= 0 && p.client != nil && inPlace(p.rows[row], columns[col].edit)
+	}
+	// A cell is either edited where it is or muted: nothing pops up from one.
+	p.table.Style = func(row, col int) ui.CellStyle {
+		if inPlace(p.rows[row], columns[col].edit) {
+			return ui.CellStyle{}
+		}
+		return ui.CellStyle{Fg: p.muted}
 	}
 	p.table.OnEdit = func(row, col int, text string) {
 		p.r.saveCell(p.cluster, p.rows[row], columns[col].edit, text)
@@ -264,6 +260,7 @@ func (p *listPage) Draw(c *ui.Canvas, body ui.Rect) {
 	if p.inTree() {
 		p.tree.view.Draw(c, area)
 	} else {
+		p.muted = c.Theme().Muted
 		p.table.Draw(c, area)
 	}
 }

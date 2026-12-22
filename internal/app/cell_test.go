@@ -12,13 +12,17 @@ import (
 	"github.com/DemiCloud/kanidm-admin/internal/kanidm"
 )
 
-// TestSaveLoginShell checks the request behind a picked or cleared shell.
-func TestSaveLoginShell(t *testing.T) {
-	tests := []struct{ name, shell, want string }{
-		{"picked", "/bin/zsh", `POST /v1/person/p1/_unix {"gidnumber":70000,"shell":"/bin/zsh"}`},
-		{"cleared", "", `DELETE /v1/person/p1/_attr/loginshell []`},
+// TestSaveCell checks the request behind a picked or typed cell.
+func TestSaveCell(t *testing.T) {
+	tests := []struct{ name, column, value, want string }{
+		{"shell picked", "loginshell", "/bin/zsh", `POST /v1/person/p1/_unix {"gidnumber":70000,"shell":"/bin/zsh"}`},
+		{"shell cleared", "loginshell", "", `DELETE /v1/person/p1/_attr/loginshell []`},
+		{"group ID", "gidnumber", "70001", `POST /v1/person/p1/_unix {"gidnumber":70001,"shell":null}`},
+		{"client, by name", "oauth2_rs_origin_landing", "https://wiki.example.com", `PATCH /v1/oauth2/wiki {"attrs":{"oauth2_rs_origin_landing":["https://wiki.example.com"]}}`},
+		{"expiry", "account_expire", "2030-01-02T03:04:05Z", `PUT /v1/person/p1/_attr/account_expire ["2030-01-02T03:04:05Z"]`},
 	}
 	e := kanidm.Entry{Attrs: kanidm.Attrs{kindAttr: {kanidm.Person}, "uuid": {"p1"}, "name": {"alice"}, "gidnumber": {"70000"}, "loginshell": {"/bin/bash"}}}
+	client := kanidm.Entry{Attrs: kanidm.Attrs{kindAttr: {kanidm.OAuth2}, "uuid": {"c1"}, "name": {"wiki"}}}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			sent := make(chan string, 1)
@@ -56,7 +60,11 @@ func TestSaveLoginShell(t *testing.T) {
 				}
 				time.Sleep(10 * time.Millisecond)
 			}
-			root.saveCell("test", e, "loginshell", tt.shell)
+			entry := e
+			if tt.column == "oauth2_rs_origin_landing" {
+				entry = client
+			}
+			root.saveCell("test", entry, tt.column, tt.value)
 			for end := time.Now().Add(5 * time.Second); ; s.Frame() {
 				select {
 				case got := <-sent:
