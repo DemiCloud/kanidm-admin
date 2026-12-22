@@ -39,6 +39,7 @@ deploy: build windows ## Copy linux + windows builds to DEPLOY_DIR for testing
 	for f in $(NAME) $(NAME).exe; do \
 		if [ -e $(DEPLOY_DIR)/$$f ]; then mv -f $(DEPLOY_DIR)/$$f $(DEPLOY_DIR)/$$f.old; fi; \
 		cp build/$$f $(DEPLOY_DIR)/$$f; \
+		rm -f $(DEPLOY_DIR)/$$f.old 2>/dev/null || true; \
 	done
 
 icon: ## Rebuild the Windows .exe icon resource (needs MinGW-w64 windres)
