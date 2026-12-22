@@ -118,7 +118,7 @@ func (r *Root) login(privileged bool, done func()) {
 		}()
 	}
 	pass.OnEnter, code.OnEnter, user.OnEnter = submit, submit, submit
-	d = &ui.Dialog{Title: title, Body: form, BodySize: ui.Size{W: 440, H: formHeight(3)}}
+	d = &ui.Dialog{Title: title, Body: form, BodySize: ui.Size{W: 440, H: formHeight(3) + 40}} // room for progress or an error
 	d.Right = []ui.DialogButton{
 		{Label: "Cancel", Cancel: true},
 		{Label: "OK", Default: true, Keep: true, Do: submit},

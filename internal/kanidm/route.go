@@ -20,6 +20,7 @@ type route struct {
 	mu    sync.Mutex
 	cur   int
 	since time.Time // when the global URL was last tried and failed
+	cert  *Certificate
 }
 
 // Via returns the node URL requests are going to, or "" for the global URL.
@@ -91,6 +92,7 @@ func (c *Client) roundTrip(ctx context.Context, method, path string, hdr map[str
 				c.route.since = time.Now()
 			}
 			c.route.cur = i
+			c.route.cert = certificate(resp)
 			c.route.mu.Unlock()
 			return resp, nil
 		}

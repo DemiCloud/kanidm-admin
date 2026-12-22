@@ -452,8 +452,8 @@ func (r *Root) resetLink(cluster string, e kanidm.Entry) {
 			return err
 		}, func() {
 			link := r.globalURL(cluster) + "/ui/reset?token=" + url.QueryEscape(tok.Token)
-			r.reveal("Reset link for "+e.Get("name"), link,
-				"Expires "+unixTime(tok.Expiry)+". Anyone with this link can set the account's credentials.")
+			r.reveal("Reset link for "+e.Get("name"), "link", link,
+				"Send this to "+e.Get("name")+" privately: anyone with the link can set the account's credentials. It expires "+unixTime(tok.Expiry)+".")
 		})
 		return ""
 	}, hours)
@@ -536,7 +536,7 @@ func (r *Root) apiTokens(cluster string, e kanidm.Entry) {
 				r.run(cluster, "Create API token", true, func(ctx context.Context, c *kanidm.Client) (err error) {
 					secret, err = c.NewAPIToken(ctx, id, l, unix, rw)
 					return err
-				}, func() { r.reveal("API token "+l, secret, "Shown only once. Store it now.") })
+				}, func() { r.reveal("API token "+l, "token", secret, "Shown only once. Store it now.") })
 				return ""
 			}, label, expiry, write)
 		},
@@ -556,7 +556,7 @@ func (r *Root) generatePassword(cluster string, e kanidm.Entry) {
 		r.run(cluster, "Generate password", true, func(ctx context.Context, c *kanidm.Client) (err error) {
 			secret, err = c.GeneratePassword(ctx, e.Get("uuid"))
 			return err
-		}, func() { r.reveal("Password of "+name, secret, "Shown only once. Store it now.") })
+		}, func() { r.reveal("Password of "+name, "password", secret, "Shown only once. Store it now.") })
 	})
 }
 

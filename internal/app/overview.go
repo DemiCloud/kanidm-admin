@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"image"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -21,7 +22,8 @@ type overview struct {
 	self   kanidm.Self
 	counts map[string]count
 
-	cluster string  // cluster and node URLs that were probed
+	cluster string  // cluster and URLs that were probed
+	global  probed  // the cluster's own URL, for its certificate
 	nodes   []*node // nil until that cluster has any
 }
 
@@ -49,17 +51,30 @@ var counted = []struct {
 	{"Recycle bin", glyphTrash, (*kanidm.Client).RecycleBin},
 }
 
-// probe asks every node of the cluster whether it answers.
+// probeKey changes when other URLs need probing.
+func probeKey(active string, cl config.Cluster) string {
+	return active + " " + cl.URL + " " + cl.CA + " " + strings.Join(cl.Nodes, " ")
+}
+
+// probe asks the cluster's URL for its certificate and every node whether it
+// answers.
 func (o *overview) probe() {
 	active, _, _ := o.r.snapshot()
 	cl, _ := o.r.cfg.Cluster(active)
-	o.cluster = active + " " + strings.Join(cl.Nodes, " ")
-	o.nodes = nil
+	key := probeKey(active, cl)
+	o.cluster, o.nodes, o.global = key, nil, probed{st: connecting}
+	if cl.URL != "" {
+		go o.r.probe(config.Cluster{Name: cl.Name, URL: cl.URL, CA: cl.CA}, func(p probed) {
+			if o.cluster == key {
+				o.global = p
+			}
+		})
+	}
 	for _, url := range cl.Nodes {
 		n := &node{url: url, st: connecting}
 		o.nodes = append(o.nodes, n)
-		go o.r.probe(config.Cluster{Name: cl.Name, URL: url, CA: cl.CA}, func(st state, ver string) {
-			n.st, n.ver = st, ver
+		go o.r.probe(config.Cluster{Name: cl.Name, URL: url, CA: cl.CA}, func(p probed) {
+			n.st, n.ver = p.st, p.ver
 		})
 	}
 }
@@ -67,7 +82,7 @@ func (o *overview) probe() {
 func (o *overview) sync() {
 	active, _, _ := o.r.snapshot()
 	cl, _ := o.r.cfg.Cluster(active)
-	if o.cluster != active+" "+strings.Join(cl.Nodes, " ") {
+	if o.cluster != probeKey(active, cl) {
 		o.probe()
 	}
 	_, client := o.r.signedIn()
@@ -126,6 +141,8 @@ func (o *overview) reload() {
 type fact struct {
 	label, value string
 	colour       ui.RGBA // of the value, if A > 0
+	rest         string  // follows the value in the text colour
+	heading      bool    // label titles the rows that follow
 }
 
 type section struct {
@@ -160,10 +177,11 @@ func (o *overview) sections(now time.Time) []section {
 	if msg != "" {
 		server.facts = append(server.facts, fact{label: "Error", value: msg})
 	}
+	cl, known := r.cfg.Cluster(active)
 	if ver != "" {
 		server.facts = append(server.facts, fact{label: "Version", value: ver})
 	}
-	if cl, ok := r.cfg.Cluster(active); ok {
+	if known {
 		server.facts = append(server.facts, fact{label: "URL", value: cl.URL})
 	}
 	if client != nil {
@@ -179,7 +197,10 @@ func (o *overview) sections(now time.Time) []section {
 			label = "Nodes"
 		}
 		host := strings.TrimPrefix(n.url, "https://")
-		server.facts = append(server.facts, fact{label: label, value: nodeStatus(n.st, n.ver) + "  " + host, colour: n.st.dot()})
+		server.facts = append(server.facts, fact{label: label, value: nodeStatus(n.st, n.ver), colour: n.st.dot(), rest: host})
+	}
+	if known {
+		server.facts = append(server.facts, o.certificate(cl, now)...)
 	}
 	if o.client == nil {
 		return []section{server}
@@ -207,6 +228,45 @@ func (o *overview) sections(now time.Time) []section {
 		me.facts = append(me.facts, fact{label: label, value: name})
 	}
 	return []section{server, me}
+}
+
+// expirySoon is how near its end a certificate is shown as a problem.
+const expirySoon = 14 * 24 * time.Hour
+
+// certificate is what checking the cluster URL's certificate found.
+func (o *overview) certificate(cl config.Cluster, now time.Time) []fact {
+	head := []fact{{label: "Certificate", heading: true}}
+	p := o.global
+	red, green := failed.dot(), ready.dot()
+	switch {
+	case p.refused != "":
+		return append(head, fact{label: "Check", value: "Refused", colour: red},
+			fact{label: "Reason", value: p.refused})
+	case p.st == connecting:
+		return append(head, fact{label: "Check", value: "checking..."})
+	case p.cert == nil:
+		return append(head, fact{label: "Check", value: "Not checked: no answer"})
+	}
+	check := fact{label: "Check", value: "Verified", colour: green, rest: "against system roots"}
+	if cl.CA != "" {
+		check.rest = "against CA file " + filepath.Base(cl.CA)
+	}
+	if !p.cert.Verified {
+		check = fact{label: "Check", value: "Not verified", colour: red, rest: "(--insecure)"}
+	}
+	expires := fact{label: "Expires", value: p.cert.Expires.Local().Format("2006-01-02")}
+	if left := p.cert.Expires.Sub(now); left <= 0 {
+		expires.colour, expires.rest = red, "expired"
+	} else {
+		expires.rest = "in " + strconv.Itoa(int(left.Hours()/24)) + " days"
+		if left < expirySoon {
+			expires.colour = red
+		}
+	}
+	return append(head, check,
+		fact{label: "Issued to", value: strings.Join(p.cert.Names, ", ")},
+		fact{label: "Issued by", value: p.cert.Issuer},
+		expires)
 }
 
 // tiles are the directory counts; clicking one opens the tab that lists them.
@@ -273,6 +333,11 @@ func (o *overview) Draw(c *ui.Canvas, rect ui.Rect) {
 	sections := o.sections(time.Now())
 	height := func(s section) int32 {
 		h := int32(len(s.facts)) * lineHeight(c)
+		for _, f := range s.facts {
+			if f.heading {
+				h += c.Rows(12, 1)
+			}
+		}
 		if label, _ := button(s.title); label != "" {
 			h += c.Rows(8, 0) + c.RowHeight()
 		}
@@ -296,15 +361,30 @@ func (o *overview) Draw(c *ui.Canvas, rect ui.Rect) {
 		labels := c.Cols(130, 15)
 		cy := in.Y
 		for _, f := range s.facts {
+			if f.heading {
+				cy += c.Rows(12, 1)
+			}
 			if cy+lineHeight(c) > in.Y+in.H {
 				break
+			}
+			if f.heading {
+				ui.Separator{}.Draw(c, in.X, cy-c.Rows(7, 1), in.W)
+				c.Text(f.label, in.X, cy, 14, true, th.Text)
+				cy += lineHeight(c)
+				continue
 			}
 			c.Text(f.label, in.X, cy, 14, false, th.Muted)
 			colour := th.Text
 			if f.colour.A > 0 {
 				colour = f.colour
 			}
-			c.Text(c.Ellipsize(f.value, max(in.W-labels, 0), 14, false), in.X+labels, cy, 14, false, colour)
+			vx, room := in.X+labels, max(in.W-labels, 0)
+			value := c.Ellipsize(f.value, room, 14, false)
+			c.Text(value, vx, cy, 14, false, colour)
+			if f.rest != "" {
+				used := c.TextWidth(value, 14, false) + c.Cols(10, 2)
+				c.Text(c.Ellipsize(f.rest, max(room-used, 0), 14, false), vx+used, cy, 14, false, th.Text)
+			}
 			cy += lineHeight(c)
 		}
 		if label, do := button(s.title); label != "" && cy+c.Rows(8, 0)+c.RowHeight() <= in.Y+in.H {

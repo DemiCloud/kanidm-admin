@@ -43,8 +43,8 @@ func (r *Root) status() {
 		}
 		for i, url := range cl.Nodes {
 			line := &nodes[i]
-			go r.probe(config.Cluster{Name: cl.Name, URL: url, CA: cl.CA}, func(st state, ver string) {
-				*line = "  " + url + ": " + nodeStatus(st, ver)
+			go r.probe(config.Cluster{Name: cl.Name, URL: url, CA: cl.CA}, func(p probed) {
+				*line = "  " + url + ": " + nodeStatus(p.st, p.ver)
 			})
 		}
 	}
@@ -63,27 +63,42 @@ func (r *Root) status() {
 	if len(nodes) > 0 {
 		n += 1 + len(nodes)
 	}
-	d := &ui.Dialog{Title: "Status", Body: body, BodySize: ui.Size{W: 460, H: textHeight(n)}}
+	d := &ui.Dialog{Title: "Connection status", Body: body, BodySize: ui.Size{W: 460, H: textHeight(n)}}
 	d.Right = []ui.DialogButton{{Label: "OK", Default: true, Cancel: true}}
 	d.Open(r.app)
 }
 
 // probe checks one node and reports on the UI goroutine.
-func (r *Root) probe(node config.Cluster, done func(st state, ver string)) {
+func (r *Root) probe(node config.Cluster, done func(probed)) {
 	ver := ""
+	var cert *kanidm.Certificate
 	client, err := r.connect(node)
 	if err == nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		ver, err = client.Status(ctx)
+		if got, ok := client.Certificate(); ok {
+			cert = &got
+		}
 	}
 	r.app.Post(func() {
+		p := probed{st: ready, ver: ver, cert: cert}
 		if err != nil {
-			done(failed, ver)
-		} else {
-			done(ready, ver)
+			p.st = failed
+			if kanidm.IsCertificateError(err) {
+				p.refused = err.Error()
+			}
 		}
+		done(p)
 	})
+}
+
+// probed is what asking a server for its status told.
+type probed struct {
+	st      state
+	ver     string
+	cert    *kanidm.Certificate // nil without an answer
+	refused string              // why its certificate was not accepted
 }
 
 // nodeStatus is a node's probe result as words.
@@ -117,6 +132,15 @@ func (r *Root) statusLines(active string, now time.Time) []string {
 	}
 	if cl, ok := r.cfg.Cluster(name); ok {
 		lines = append(lines, "URL: "+cl.URL)
+	}
+	if client != nil {
+		if cert, ok := client.Certificate(); ok {
+			check := "verified"
+			if !cert.Verified {
+				check = "not verified"
+			}
+			lines = append(lines, "Certificate: "+check+", expires "+cert.Expires.Local().Format("2006-01-02"))
+		}
 	}
 	if client != nil {
 		via := client.Via()

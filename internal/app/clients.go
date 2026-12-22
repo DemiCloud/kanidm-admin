@@ -198,7 +198,7 @@ func (r *Root) showSecret(cluster string, e kanidm.Entry) {
 	r.run(cluster, "Show secret", false, func(ctx context.Context, c *kanidm.Client) (err error) {
 		secret, err = c.BasicSecret(ctx, name)
 		return err
-	}, func() { r.reveal("Client secret of "+name, secret, "") })
+	}, func() { r.reveal("Client secret of "+name, "secret", secret, "") })
 }
 
 func (r *Root) resetSecret(cluster string, e kanidm.Entry) {

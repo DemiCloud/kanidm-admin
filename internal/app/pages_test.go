@@ -28,7 +28,9 @@ func TestPages(t *testing.T) {
 			{"attrs":{"uuid":["00000000-0000-0000-0000-000000000001"],"name":["idm_admins"],"spn":["idm_admins@idm.example.com"]}}]`,
 		"/v1/group/g1/_attr/member": `["alice@idm.example.com","ops@idm.example.com"]`,
 		"/v1/oauth2":                `[{"attrs":{"uuid":["c1"],"name":["wiki"],"displayname":["Team wiki"],"oauth2_rs_scope_map":["developers@idm.example.com: {\"openid\", \"email\"}"]}}]`,
-		"/v1/recycle_bin":           `[{"attrs":{"uuid":["d1"],"name":["carol"],"class":["person"]}}]`,
+		"/v1/person":                `[{"attrs":{"uuid":["p1"],"name":["alice"],"displayname":["Alice"],"spn":["alice@idm.example.com"]}}]`,
+		"/v1/person/p1/_credential/_update_intent": `{"token":"abcde-fghij-klmno-pqrst","expiry_time":1798761600}`,
+		"/v1/recycle_bin":                          `[{"attrs":{"uuid":["d1"],"name":["carol"],"class":["person"]}}]`,
 	}
 	var mu sync.Mutex
 	var created string
@@ -94,6 +96,7 @@ func TestPages(t *testing.T) {
 	wait("admin@idm.example.com")
 	wait("Online")
 	wait(insecureWarning)
+	wait("Not verified")
 	shot("overview")
 
 	tab("Groups")
@@ -154,6 +157,15 @@ func TestPages(t *testing.T) {
 	click("Scope maps...")
 	wait("openid, email")
 	shot("scopemaps")
+	click("Close")
+
+	tab("Users")
+	click("alice")
+	click("Edit")
+	click("Password reset link...")
+	click("Create")
+	wait("Copy link")
+	shot("resetlink")
 	click("Close")
 
 	tab("Recycle bin")

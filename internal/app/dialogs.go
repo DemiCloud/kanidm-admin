@@ -113,8 +113,10 @@ func (f *formView) Draw(c *ui.Canvas, r ui.Rect) {
 	}
 	lw += c.Cols(12, 2)
 	y := r.Y
+	// Labels sit on the middle of their control, not on its top edge.
+	mid := max(c.RowHeight()-c.LineHeight(14, false), 0) / 2
 	for i, in := range f.inputs {
-		c.Text(in.label, r.X, y, 14, false, th.Text)
+		c.Text(in.label, r.X, y+mid, 14, false, th.Text)
 		if in.sw != nil {
 			c.Label(in.label)
 			in.sw.Draw(c, r.X+lw, y)
@@ -144,8 +146,16 @@ func (f *formView) Event(e ui.Event) bool {
 	return false
 }
 
-// formHeight is the body height for n rows plus a note.
-func formHeight(n int) int32 { return int32(38*n + 40) }
+// formHeight is the body height for n rows.
+func formHeight(n int) int32 { return int32(38 * n) }
+
+// noteHeight is the room a note under the rows needs.
+func noteHeight(note string) int32 {
+	if note == "" {
+		return 0
+	}
+	return int32(32 * (strings.Count(wrap(note, 70), "\n") + 1))
+}
 
 // form asks for the inputs. submit returns a message to show (the dialog
 // stays open) or "" to close it.
@@ -159,6 +169,7 @@ func (r *Root) form(title, ok string, submit func() string, inputs ...*input) {
 			d.Close()
 			if msg := submit(); msg != "" {
 				f.note, f.focused = msg, false
+				d.BodySize.H = formHeight(len(inputs)) + noteHeight(msg)
 				d.Open(r.app)
 			}
 		}},
@@ -212,19 +223,43 @@ func wrap(s string, width int) string {
 	return strings.Join(out, "\n")
 }
 
-// reveal shows a value that is only available now, with a button to copy it.
-func (r *Root) reveal(title, value, note string) {
-	body := value
-	if note != "" {
-		body += "\n\n" + wrap(note, 60)
+// revealView shows a one-line value in a box it can be selected in, under
+// what the reader should know about it.
+type revealView struct {
+	note  string
+	field ui.Field
+}
+
+func (v *revealView) Draw(c *ui.Canvas, r ui.Rect) {
+	th := c.Theme()
+	y := r.Y
+	if v.note != "" {
+		for _, line := range c.Wrap(v.note, r.W, 14) {
+			c.Text(line, r.X, y, 14, false, th.Text)
+			y += lineHeight(c)
+		}
+		y += c.Rows(10, 0)
 	}
-	d := &ui.Dialog{Title: title, Body: newTextView(body), BodySize: ui.Size{W: 560, H: boxHeight(body)}}
+	c.Field(&v.field, r.X, y, r.W)
+}
+
+func (*revealView) Event(ui.Event) bool { return false }
+
+// reveal shows a value that is only available now, with a button to copy it.
+// what names it: "link", "secret".
+func (r *Root) reveal(title, what, value, note string) {
+	v := &revealView{note: note, field: ui.Field{Text: value, ReadOnly: true}}
+	lines := 0
+	if note != "" {
+		lines = strings.Count(wrap(note, 66), "\n") + 1
+	}
+	d := &ui.Dialog{Title: title, Body: v, BodySize: ui.Size{W: 560, H: int32(22*lines + 50)}}
 	d.Right = []ui.DialogButton{
-		{Label: "Copy", Keep: true, Do: func() {
+		{Label: "Close", Cancel: true},
+		{Label: "Copy " + what, Default: true, Keep: true, Do: func() {
 			r.app.SetClipboard(value)
 			r.app.Toast("Copied")
 		}},
-		{Label: "Close", Default: true, Cancel: true},
 	}
 	d.Open(r.app)
 }

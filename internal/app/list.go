@@ -112,10 +112,28 @@ func (p *listPage) entryMenu(cluster string, e kanidm.Entry) []ui.MenuItem {
 
 // details shows every attribute of an entry.
 func (p *listPage) details(e kanidm.Entry) {
-	d := &ui.Dialog{Title: e.Get("name"), Body: newTextView(describe(e)), BodySize: ui.Size{W: 620, H: 420}}
+	rows := attributeRows(e)
+	t := &ui.Table{
+		Columns: []ui.Column{{Title: "Attribute", Width: 240}, {Title: "Value", Width: 420}},
+		Len:     func() int { return len(rows) },
+		Cell:    func(row, col int) string { return rows[row][col] },
+	}
+	t.OnMenu = func(row int) []ui.MenuItem {
+		if row < 0 {
+			return nil
+		}
+		return []ui.MenuItem{{Label: "Copy value", Do: func() { p.r.app.SetClipboard(rows[row][1]) }}}
+	}
+	d := &ui.Dialog{Title: e.Get("name"), Body: tableView{t}, BodySize: ui.Size{W: 680, H: 420}}
 	d.Right = []ui.DialogButton{{Label: "Close", Default: true, Cancel: true}}
 	d.Open(p.r.app)
 }
+
+// tableView is a table on its own, as a dialog body.
+type tableView struct{ t *ui.Table }
+
+func (v tableView) Draw(c *ui.Canvas, r ui.Rect) { v.t.Draw(c, r) }
+func (v tableView) Event(e ui.Event) bool        { return v.t.Event(e) }
 
 // inTree reports whether the tree is shown instead of the table.
 func (p *listPage) inTree() bool { return p.tree != nil && p.r.prefs.GroupTree }
@@ -202,23 +220,22 @@ func (p *listPage) summary() string {
 	return fmt.Sprintf("%d of %d", p.table.Shown(), len(p.rows))
 }
 
-// describe lists an entry's attributes. Names starting with _ are ours.
-func describe(e kanidm.Entry) string {
-	names := make([]string, 0, len(e.Attrs))
+// attributeRows is one row per value, by attribute name.
+func attributeRows(e kanidm.Entry) [][2]string {
+	var names []string
 	for n := range e.Attrs {
 		if !strings.HasPrefix(n, "_") {
 			names = append(names, n)
 		}
 	}
 	sort.Strings(names)
-	var b strings.Builder
+	var rows [][2]string
 	for _, n := range names {
-		b.WriteString(n + "\n")
 		for _, v := range e.Attrs[n] {
-			b.WriteString("  " + v + "\n")
+			rows = append(rows, [2]string{n, v})
 		}
 	}
-	return b.String()
+	return rows
 }
 
 // Draw implements ui.View.
