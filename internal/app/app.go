@@ -34,6 +34,7 @@ type Root struct {
 	tabs    ui.Tabs
 
 	Version  string // shown in About
+	Insecure bool   // certificates are not verified; a warning stays on screen
 	overview *overview
 	pages    []*listPage // by tab; nil for the overview
 	users    *listPage

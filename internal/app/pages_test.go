@@ -47,6 +47,7 @@ func TestPages(t *testing.T) {
 	root := New(func(cl config.Cluster) (*kanidm.Client, error) {
 		return kanidm.New(kanidm.Options{BaseURL: cl.URL, Token: "t", Insecure: true})
 	}, cfg)
+	root.Insecure = true
 	cfgWin := ui.Config{Root: root}
 	root.Window(&cfgWin)
 	s := ui.NewSim(cfgWin, 1000, 700)
@@ -92,6 +93,7 @@ func TestPages(t *testing.T) {
 	wait("Signed in")
 	wait("admin@idm.example.com")
 	wait("Online")
+	wait(insecureWarning)
 	shot("overview")
 
 	tab("Groups")

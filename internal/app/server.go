@@ -26,7 +26,7 @@ func newRecyclePage(r *Root) *listPage {
 	p.load = func(ctx context.Context, c *kanidm.Client) ([]kanidm.Entry, error) { return c.RecycleBin(ctx) }
 	revive := func(cluster string, e kanidm.Entry) {
 		id, name := e.Get("uuid"), e.Get("name")
-		r.app.Confirm("Restore "+name, "Restore "+name+" from the recycle bin?", func() {
+		r.app.Confirm("Restore "+name, "Restore "+name+" from the recycle bin on "+cluster+"?", func() {
 			r.run(cluster, "Restore "+name, true, func(ctx context.Context, c *kanidm.Client) error {
 				return c.Revive(ctx, id)
 			}, nil)

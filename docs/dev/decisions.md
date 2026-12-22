@@ -20,7 +20,7 @@ DemiGlass is pre-1.0 and changes without notice; we develop both together. Pin a
 
 ## Token handling
 
-Tokens come from `--token-file` or the environment, never a flag (visible in `ps`). Interactive login (password, TOTP, passkey) is planned in the app; tokens are held in memory, not cached on disk, until a keyring story exists.
+Tokens come from `--token-file` or the environment, never a flag (visible in `ps`). Interactive login (password, TOTP, passkey) happens in the app. Session tokens are held in memory unless the config sets `cache = true`: then read-only sessions are also kept in `state/tokens.json`, readable by the user only. Write-mode tokens are never written. An OS keyring would replace the file.\n\nServer URLs must be `https://`, both when the config loads and in the cluster editor: passwords and tokens go to them.
 
 ## State follows doszer
 

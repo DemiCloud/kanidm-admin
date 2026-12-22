@@ -6,7 +6,9 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"path/filepath"
+	"strings"
 
 	"github.com/DemiCloud/DemiBase"
 )
@@ -36,6 +38,21 @@ type Config struct {
 	Path     string `toml:"-"` // file path; where it would be written
 	Portable bool   `toml:"-"` // the file sits next to the executable
 	StateDir string `toml:"-"` // where the app keeps its own files; "" keeps nothing
+}
+
+// IsHTTPS reports whether s is an https address with a host and nothing that
+// would end up in a request by accident. Passwords and tokens go to it.
+func IsHTTPS(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && u.RawQuery == ""
+}
+
+// NodeURL completes a node entry: a bare host name gets https://.
+func NodeURL(s string) string {
+	if !strings.Contains(s, "://") {
+		s = "https://" + s
+	}
+	return strings.TrimRight(s, "/")
 }
 
 // Find returns the config file's path and the app's folders. An empty file
@@ -71,6 +88,14 @@ func Load(path string, dirs demibase.Dirs) (*Config, error) {
 		}
 		if cl.Name == "" {
 			cl.Name = cl.URL
+		}
+		for j, node := range cl.Nodes {
+			cl.Nodes[j] = NodeURL(node)
+		}
+		for _, u := range append([]string{cl.URL}, cl.Nodes...) {
+			if !IsHTTPS(u) {
+				return nil, fmt.Errorf("%s: cluster %q: %q is not an https:// URL", path, cl.Name, u)
+			}
 		}
 		if cl.CA != "" && !filepath.IsAbs(cl.CA) {
 			cl.CA = filepath.Join(c.Dir, cl.CA)

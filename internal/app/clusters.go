@@ -1,20 +1,12 @@
 package app
 
 import (
-	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/DemiCloud/kanidm-admin/internal/config"
 )
-
-// httpsURL reports whether s is an https address with a host and nothing that
-// would end up in a request by accident.
-func httpsURL(s string) bool {
-	u, err := url.Parse(s)
-	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && u.RawQuery == ""
-}
 
 // editCluster adds a cluster (name "") or changes the named one.
 func (r *Root) editCluster(name string) {
@@ -32,15 +24,12 @@ func (r *Root) editCluster(name string) {
 	keep := toggle("Keep me signed in", r.cfg.Cache)
 	r.form(title, "Save", func() string {
 		cl := config.Cluster{Name: n.val(), URL: strings.TrimRight(u.val(), "/"), Nodes: nodes.list(), CA: ca.val()}
-		if cl.Name == "" || !httpsURL(cl.URL) {
+		if cl.Name == "" || !config.IsHTTPS(cl.URL) {
 			return "A name and an https:// URL are required."
 		}
 		for i, node := range cl.Nodes {
-			if !strings.Contains(node, "://") { // a bare host name
-				node = "https://" + node
-			}
-			cl.Nodes[i] = strings.TrimRight(node, "/")
-			if !httpsURL(node) {
+			cl.Nodes[i] = config.NodeURL(node)
+			if !config.IsHTTPS(cl.Nodes[i]) {
 				return node + " is not an https:// URL."
 			}
 		}

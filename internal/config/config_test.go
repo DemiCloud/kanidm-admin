@@ -51,6 +51,16 @@ ca = "ca.pem"
 				}
 			}},
 		{name: "no url", file: "[[cluster]]\nname = \"x\"\n", wantErr: "no url"},
+		{name: "http url", file: "[[cluster]]\nurl = \"http://idm.example.com\"\n", wantErr: "not an https"},
+		{name: "http node", file: "[[cluster]]\nurl = \"https://idm.example.com\"\nnodes = [\"http://node1.example.com\"]\n", wantErr: "not an https"},
+		{name: "no scheme", file: "[[cluster]]\nurl = \"idm.example.com\"\n", wantErr: "not an https"},
+		{name: "credentials in url", file: "[[cluster]]\nurl = \"https://alice@idm.example.com\"\n", wantErr: "not an https"},
+		{name: "bare node", file: "[[cluster]]\nurl = \"https://idm.example.com\"\nnodes = [\"node1.example.com\"]\n",
+			check: func(t *testing.T, c *Config) {
+				if got := c.Clusters[0].Nodes[0]; got != "https://node1.example.com" {
+					t.Fatalf("node = %q", got)
+				}
+			}},
 		{name: "bad toml", file: "default = ", wantErr: FileName},
 	}
 	for _, tc := range tests {

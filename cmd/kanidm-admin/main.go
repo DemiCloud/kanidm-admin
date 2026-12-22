@@ -91,7 +91,7 @@ func run(args []string) error {
 		os.Setenv("DEMIGLASS_BACKEND", "tui")
 	}
 	root := app.New(connect, cfg)
-	root.Version = version
+	root.Version, root.Insecure = version, *insecure
 	win := ui.Config{Title: "Kanidm Admin", Size: ui.Size{W: 1000, H: 700}, Root: root, Icon: app.Icon(), Borderless: true, HitTest: root.HitTest}
 	if os.Getenv("DEMIGLASS_BACKEND") != "tui" {
 		root.Window(&win)

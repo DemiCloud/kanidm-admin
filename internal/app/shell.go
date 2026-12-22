@@ -10,6 +10,8 @@ import (
 // Root is the whole window: menu bar, tab strip, then the selected tab. Pass
 // it to the toolkit as Config.Root and call Start before the app runs.
 
+const insecureWarning = "INSECURE: server certificates are not verified (--insecure)"
+
 // Start binds the root to the app, builds the tabs and connects to the default
 // cluster.
 func (r *Root) Start(a *ui.App) {
@@ -46,7 +48,15 @@ func (r *Root) Draw(c *ui.Canvas, rect ui.Rect) {
 	h := c.Rows(36, 1)
 	r.menu.Menus = r.menus()
 	r.title.Draw(c, ui.Rect{X: rect.X, Y: rect.Y, W: rect.W, H: h})
-	r.tabs.Draw(c, ui.Rect{X: rect.X, Y: rect.Y + h, W: rect.W, H: rect.H - h})
+	top := h
+	if r.Insecure {
+		bar := ui.Rect{X: rect.X, Y: rect.Y + top, W: rect.W, H: c.Rows(28, 1)}
+		c.Fill(bar, ui.RGBA{R: 170, G: 30, B: 30, A: 255})
+		c.Text(c.Ellipsize(insecureWarning, max(bar.W-c.Cols(16, 2), 0), 14, true),
+			bar.X+c.Cols(8, 1), bar.Y+(bar.H-c.LineHeight(14, true))/2, 14, true, ui.RGBA{R: 255, G: 255, B: 255, A: 255})
+		top += bar.H
+	}
+	r.tabs.Draw(c, ui.Rect{X: rect.X, Y: rect.Y + top, W: rect.W, H: rect.H - top})
 	r.saveState()
 }
 

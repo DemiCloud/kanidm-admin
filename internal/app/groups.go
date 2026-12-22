@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sort"
 	"strconv"
@@ -112,7 +113,7 @@ func (r *Root) members(cluster string, e kanidm.Entry) {
 			}, who)
 		},
 		func(member string) {
-			r.app.ConfirmDanger("Remove member", "Remove "+member+" from "+name+"?", func() {
+			r.app.ConfirmDanger("Remove member", "Remove "+member+" from "+name+" on "+cluster+"?", func() {
 				r.run(cluster, "Remove member", true, func(ctx context.Context, c *kanidm.Client) error {
 					return c.RemoveAttr(ctx, kanidm.Group, id, "member", member)
 				}, nil)
@@ -147,7 +148,11 @@ func (r *Root) accountPolicy(cluster string, e kanidm.Entry) {
 					return err
 				}
 			}
-			return setAttrs(ctx, c, e, want)
+			err := setAttrs(ctx, c, e, want)
+			if err != nil && enable {
+				return fmt.Errorf("account policy was enabled\n%w", err)
+			}
+			return err
 		}, nil)
 		return ""
 	}, inputs...)

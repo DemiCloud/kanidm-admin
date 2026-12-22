@@ -1,9 +1,11 @@
 package app
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,5 +51,37 @@ func TestUsersPage(t *testing.T) {
 		if err := s.PNG(path); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestSetAttrsPartial(t *testing.T) {
+	tests := []struct {
+		name string
+		fail string // the attribute the server refuses
+		want []string
+	}{
+		{name: "first", fail: "description", want: []string{"description, mail, name: "}},
+		{name: "later", fail: "mail", want: []string{"saved: description\n", "not confirmed: mail, name\n"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/"+tc.fail) {
+					w.WriteHeader(http.StatusInternalServerError)
+				}
+			}))
+			defer srv.Close()
+			c, err := kanidm.New(kanidm.Options{BaseURL: srv.URL, Token: "t", Insecure: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			e := kanidm.Entry{Attrs: kanidm.Attrs{kindAttr: {kanidm.Group}, "uuid": {"g1"}, "name": {"ops"}}}
+			err = setAttrs(context.Background(), c, e, map[string]string{"name": "admins", "description": "d", "mail": "ops@example.com"})
+			for _, want := range tc.want {
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("err = %v, want %q", err, want)
+				}
+			}
+		})
 	}
 }

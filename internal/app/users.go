@@ -3,7 +3,9 @@ package app
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -183,10 +185,14 @@ func (r *Root) editAccount(cluster string, e kanidm.Entry) {
 					return err
 				}
 			}
-			if enable {
-				return c.UnixExtend(ctx, kind, id, nil, "")
+			if !enable {
+				return nil
 			}
-			return nil
+			err := c.UnixExtend(ctx, kind, id, nil, "")
+			if err != nil && len(patch) > 0 {
+				return partly(slices.Sorted(maps.Keys(patch)), []string{"POSIX"}, err)
+			}
+			return err
 		}, nil)
 		return ""
 	}, inputs...)
@@ -278,15 +284,22 @@ func setAttrs(ctx context.Context, c *kanidm.Client, e kanidm.Entry, want map[st
 		}
 		return names[i] < names[j]
 	})
-	for _, n := range names {
-		if want[n] == e.Get(n) {
-			continue
-		}
+	names = slices.DeleteFunc(names, func(n string) bool { return want[n] == e.Get(n) })
+	for i, n := range names {
 		if err := c.SetAttr(ctx, kind, id, n, values(want[n])...); err != nil {
-			return fmt.Errorf("%s: %w", n, err)
+			return partly(names[:i], names[i:], err)
 		}
 	}
 	return nil
+}
+
+// partly says how far a save made of several requests got before err. What is
+// left may include a request the server applied but did not answer.
+func partly(saved, left []string, err error) error {
+	if len(saved) == 0 {
+		return fmt.Errorf("%s: %w", strings.Join(left, ", "), err)
+	}
+	return fmt.Errorf("saved: %s\nnot confirmed: %s\n%w", strings.Join(saved, ", "), strings.Join(left, ", "), err)
 }
 
 func (r *Root) editValidity(cluster string, e kanidm.Entry) {
@@ -348,7 +361,7 @@ func (r *Root) sshKeys(cluster string, e kanidm.Entry) {
 			}, tag, key)
 		},
 		func(tag string) {
-			r.app.ConfirmDanger("Remove SSH key", "Remove the key \""+tag+"\" from "+name+"?", func() {
+			r.app.ConfirmDanger("Remove SSH key", "Remove the key \""+tag+"\" from "+name+" on "+cluster+"?", func() {
 				r.run(cluster, "Remove SSH key", true, func(ctx context.Context, c *kanidm.Client) error {
 					return c.DeleteSSHKey(ctx, kind, id, tag)
 				}, nil)
@@ -528,7 +541,7 @@ func (r *Root) apiTokens(cluster string, e kanidm.Entry) {
 			}, label, expiry, write)
 		},
 		func(tokenID string) {
-			r.app.ConfirmDanger("Destroy API token", "Destroy this token of "+name+"? Whatever uses it stops working.", func() {
+			r.app.ConfirmDanger("Destroy API token", "Destroy this token of "+name+" on "+cluster+"? Whatever uses it stops working.", func() {
 				r.run(cluster, "Destroy API token", true, func(ctx context.Context, c *kanidm.Client) error {
 					return c.DeleteAPIToken(ctx, id, tokenID)
 				}, nil)
@@ -538,7 +551,7 @@ func (r *Root) apiTokens(cluster string, e kanidm.Entry) {
 
 func (r *Root) generatePassword(cluster string, e kanidm.Entry) {
 	name := e.Get("name")
-	r.app.ConfirmDanger("Generate password", "Replace the password of "+name+"? The old one stops working.", func() {
+	r.app.ConfirmDanger("Generate password", "Replace the password of "+name+" on "+cluster+"? The old one stops working.", func() {
 		var secret string
 		r.run(cluster, "Generate password", true, func(ctx context.Context, c *kanidm.Client) (err error) {
 			secret, err = c.GeneratePassword(ctx, e.Get("uuid"))
