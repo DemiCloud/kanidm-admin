@@ -245,12 +245,20 @@ func (r *Root) saveCell(cluster string, e kanidm.Entry, name, v string) {
 		r.app.Alert(what, "Name cannot be empty.")
 		return
 	}
-	r.run(cluster, what, true, func(ctx context.Context, c *kanidm.Client) error {
-		if kind == kanidm.Group { // groups have no PATCH
-			return setAttrs(ctx, c, e, map[string]string{name: v})
-		}
-		return c.Patch(ctx, kind, id, kanidm.Attrs{name: values(e, name, v)})
-	}, nil)
+	save := func() {
+		r.run(cluster, what, true, func(ctx context.Context, c *kanidm.Client) error {
+			if kind == kanidm.Group { // groups have no PATCH
+				return setAttrs(ctx, c, e, map[string]string{name: v})
+			}
+			return c.Patch(ctx, kind, id, kanidm.Attrs{name: values(e, name, v)})
+		}, nil)
+	}
+	if name != "name" {
+		save()
+		return
+	}
+	// Clicking elsewhere commits a cell, and this one changes the sign-in name.
+	r.app.Confirm("Rename", "Rename "+e.Get("name")+" to "+v+" on "+cluster+"?", "Rename", save)
 }
 
 // parseTime accepts RFC 3339, "2006-01-02 15:04" or "2006-01-02" (local) and

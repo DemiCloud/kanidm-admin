@@ -166,6 +166,20 @@ func TestPages(t *testing.T) {
 	click("Close")
 
 	tab("Users")
+	click("alice") // a rename asks first
+	s.Key(ui.KeyF2)
+	s.Type("alicia")
+	s.Key(ui.KeyReturn)
+	wait("Rename alice to alicia on test?")
+	mu.Lock()
+	if patched != "" {
+		t.Errorf("renamed without confirmation: %s", patched)
+	}
+	mu.Unlock()
+	shot("rename")
+	s.Key(ui.KeyEscape)
+	s.Frame()
+
 	click("Alice") // then F2 edits the cell in place
 	s.Key(ui.KeyF2)
 	s.Type("Alice Liddell")
