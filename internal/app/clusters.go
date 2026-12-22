@@ -65,7 +65,7 @@ func (r *Root) editCluster(name string) {
 }
 
 func (r *Root) removeCluster(name string) {
-	r.app.ConfirmDanger("Remove cluster", "Remove "+name+" from the config? Nothing on the server changes.", func() {
+	r.app.ConfirmDanger("Remove cluster", "Remove "+name+" from the config? Nothing on the server changes.", "Remove", func() {
 		next := *r.cfg
 		next.Clusters = slices.DeleteFunc(slices.Clone(r.cfg.Clusters), func(c config.Cluster) bool { return c.Name == name })
 		if next.Default == name {

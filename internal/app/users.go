@@ -361,7 +361,7 @@ func (r *Root) sshKeys(cluster string, e kanidm.Entry) {
 			}, tag, key)
 		},
 		func(tag string) {
-			r.app.ConfirmDanger("Remove SSH key", "Remove the key \""+tag+"\" from "+name+" on "+cluster+"?", func() {
+			r.app.ConfirmDanger("Remove SSH key", "Remove the key \""+tag+"\" from "+name+" on "+cluster+"?", "Remove", func() {
 				r.run(cluster, "Remove SSH key", true, func(ctx context.Context, c *kanidm.Client) error {
 					return c.DeleteSSHKey(ctx, kind, id, tag)
 				}, nil)
@@ -541,7 +541,7 @@ func (r *Root) apiTokens(cluster string, e kanidm.Entry) {
 			}, label, expiry, write)
 		},
 		func(tokenID string) {
-			r.app.ConfirmDanger("Destroy API token", "Destroy this token of "+name+" on "+cluster+"? Whatever uses it stops working.", func() {
+			r.app.ConfirmDanger("Destroy API token", "Destroy this token of "+name+" on "+cluster+"? Whatever uses it stops working.", "Destroy", func() {
 				r.run(cluster, "Destroy API token", true, func(ctx context.Context, c *kanidm.Client) error {
 					return c.DeleteAPIToken(ctx, id, tokenID)
 				}, nil)
@@ -551,7 +551,7 @@ func (r *Root) apiTokens(cluster string, e kanidm.Entry) {
 
 func (r *Root) generatePassword(cluster string, e kanidm.Entry) {
 	name := e.Get("name")
-	r.app.ConfirmDanger("Generate password", "Replace the password of "+name+" on "+cluster+"? The old one stops working.", func() {
+	r.app.ConfirmDanger("Generate password", "Replace the password of "+name+" on "+cluster+"? The old one stops working.", "Generate", func() {
 		var secret string
 		r.run(cluster, "Generate password", true, func(ctx context.Context, c *kanidm.Client) (err error) {
 			secret, err = c.GeneratePassword(ctx, e.Get("uuid"))
@@ -563,7 +563,7 @@ func (r *Root) generatePassword(cluster string, e kanidm.Entry) {
 // deleteEntry deletes any kind of entry after a confirmation.
 func (r *Root) deleteEntry(cluster string, e kanidm.Entry) {
 	kind, id, name := e.Get(kindAttr), e.Get("uuid"), e.Get("name")
-	r.app.ConfirmDanger("Delete "+name, "Delete "+name+" ("+e.Get("spn")+") from "+cluster+"?", func() {
+	r.app.ConfirmDanger("Delete "+name, "Delete "+name+" ("+e.Get("spn")+") from "+cluster+"?", "Delete", func() {
 		if kind == kanidm.OAuth2 {
 			id = name // this API addresses clients by name
 		}

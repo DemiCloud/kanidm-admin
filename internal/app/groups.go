@@ -113,7 +113,7 @@ func (r *Root) members(cluster string, e kanidm.Entry) {
 			}, who)
 		},
 		func(member string) {
-			r.app.ConfirmDanger("Remove member", "Remove "+member+" from "+name+" on "+cluster+"?", func() {
+			r.app.ConfirmDanger("Remove member", "Remove "+member+" from "+name+" on "+cluster+"?", "Remove", func() {
 				r.run(cluster, "Remove member", true, func(ctx context.Context, c *kanidm.Client) error {
 					return c.RemoveAttr(ctx, kanidm.Group, id, "member", member)
 				}, nil)

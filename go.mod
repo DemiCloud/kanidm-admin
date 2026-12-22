@@ -2,7 +2,10 @@ module github.com/DemiCloud/kanidm-admin
 
 go 1.26.0
 
-require github.com/pelletier/go-toml/v2 v2.4.3 // indirect
+require (
+	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
+	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e // indirect
+)
 
 require (
 	github.com/ebitengine/purego v0.11.3 // indirect
@@ -21,5 +24,5 @@ require (
 
 require (
 	github.com/DemiCloud/DemiBase v0.1.0
-	github.com/DemiCloud/DemiGlass v0.5.0
+	github.com/DemiCloud/DemiGlass v0.6.0
 )

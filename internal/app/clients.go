@@ -139,7 +139,7 @@ func (r *Root) redirects(cluster string, e kanidm.Entry) {
 			}, u)
 		},
 		func(u string) {
-			r.app.ConfirmDanger("Remove redirect URL", "Remove "+u+" from "+name+" on "+cluster+"?", func() {
+			r.app.ConfirmDanger("Remove redirect URL", "Remove "+u+" from "+name+" on "+cluster+"?", "Remove", func() {
 				r.run(cluster, "Remove redirect URL", true, func(ctx context.Context, c *kanidm.Client) error {
 					return c.RemoveAttr(ctx, kanidm.OAuth2, name, a, u)
 				}, nil)
@@ -184,7 +184,7 @@ func (r *Root) scopeMaps(cluster string, e kanidm.Entry, sup bool) {
 			}, group, scopes)
 		},
 		func(group string) {
-			r.app.ConfirmDanger("Remove scope map", "Remove the map for "+group+" from "+name+" on "+cluster+"?", func() {
+			r.app.ConfirmDanger("Remove scope map", "Remove the map for "+group+" from "+name+" on "+cluster+"?", "Remove", func() {
 				r.run(cluster, "Remove scope map", true, func(ctx context.Context, c *kanidm.Client) error {
 					return c.DeleteScopeMap(ctx, name, group, sup)
 				}, nil)
@@ -203,7 +203,7 @@ func (r *Root) showSecret(cluster string, e kanidm.Entry) {
 
 func (r *Root) resetSecret(cluster string, e kanidm.Entry) {
 	name := e.Get("name")
-	r.app.ConfirmDanger("Reset secret", "Issue a new secret for "+name+" on "+cluster+"? The application stops working until it has it.", func() {
+	r.app.ConfirmDanger("Reset secret", "Issue a new secret for "+name+" on "+cluster+"? The application stops working until it has it.", "Reset secret", func() {
 		r.run(cluster, "Reset secret", true, func(ctx context.Context, c *kanidm.Client) error {
 			return c.ResetBasicSecret(ctx, name)
 		}, func() { r.showSecret(cluster, e) })

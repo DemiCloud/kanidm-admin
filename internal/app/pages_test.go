@@ -165,6 +165,10 @@ func TestPages(t *testing.T) {
 	click("Password reset link...")
 	click("Create")
 	wait("Copy link")
+	s.Frame() // the dialog takes the QR code's size from the frame before
+	if s.Has("Enlarge the window") {
+		t.Errorf("no room for the QR code:\n%s", s.Dump())
+	}
 	shot("resetlink")
 	click("Close")
 

@@ -228,6 +228,9 @@ func wrap(s string, width int) string {
 type revealView struct {
 	note  string
 	field ui.Field
+	qr    *ui.QR // of the value, for a phone; nil for none
+	app   *ui.App
+	d     *ui.Dialog
 }
 
 func (v *revealView) Draw(c *ui.Canvas, r ui.Rect) {
@@ -241,19 +244,36 @@ func (v *revealView) Draw(c *ui.Canvas, r ui.Rect) {
 		y += c.Rows(10, 0)
 	}
 	c.Field(&v.field, r.X, y, r.W)
+	if v.qr == nil || v.qr.Err() != nil {
+		return
+	}
+	y += c.RowHeight() + c.Rows(10, 0)
+	// A code's height differs between a window and a terminal, so the dialog
+	// is sized to it here.
+	if h := (y+v.qr.Size(c).H-r.Y)*1000/c.Px(1000) + 1; h != v.d.BodySize.H {
+		v.d.BodySize.H = h
+		v.app.Invalidate()
+	}
+	if !v.qr.Draw(c, ui.Rect{X: r.X, Y: y, W: r.W, H: r.Y + r.H - y}) {
+		c.Text(c.Ellipsize("Enlarge the window for a QR code.", r.W, 14, false), r.X, y, 14, false, c.Theme().Muted)
+	}
 }
 
 func (*revealView) Event(ui.Event) bool { return false }
 
 // reveal shows a value that is only available now, with a button to copy it.
-// what names it: "link", "secret".
+// what names it: "link", "secret". A link is also shown as a QR code.
 func (r *Root) reveal(title, what, value, note string) {
 	v := &revealView{note: note, field: ui.Field{Text: value, ReadOnly: true}}
 	lines := 0
 	if note != "" {
 		lines = strings.Count(wrap(note, 66), "\n") + 1
 	}
+	if what == "link" {
+		v.qr = &ui.QR{Text: value}
+	}
 	d := &ui.Dialog{Title: title, Body: v, BodySize: ui.Size{W: 560, H: int32(22*lines + 50)}}
+	v.app, v.d = r.app, d
 	d.Right = []ui.DialogButton{
 		{Label: "Close", Cancel: true},
 		{Label: "Copy " + what, Default: true, Keep: true, Do: func() {
