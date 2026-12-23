@@ -316,6 +316,60 @@ func TestCompat(t *testing.T) {
 		{"recycle bin", func() error { _, err := find(admin.RecycleBin, "uuid", alice); return err }},
 		{"revive", func() error { return admin.Revive(ctx, alice) }},
 		{"revived", func() error { _, err := find(c.Persons, "uuid", alice); return err }},
+		{"password badlist", func() error {
+			list := func() ([]string, error) {
+				got, visible, err := c.SystemValues(ctx, BadlistPassword)
+				if err == nil && !visible {
+					err = errors.New("idm_admin cannot see the system configuration")
+				}
+				return got, err
+			}
+			before, err := list()
+			if err != nil || len(before) == 0 {
+				return fmt.Errorf("default list has %d values: %w", len(before), err)
+			}
+			// Stored lowercased; spaces and commas are part of a value.
+			if err := c.AddSystemValues(ctx, BadlistPassword, "Compat Test, one", "compat-two"); err != nil {
+				return err
+			}
+			added, err := list()
+			if err != nil || len(added) != len(before)+2 || !slices.Contains(added, "compat test, one") || !slices.Contains(added, "compat-two") {
+				return fmt.Errorf("after adding: %d values, was %d: %w", len(added), len(before), err)
+			}
+			if err := c.RemoveSystemValues(ctx, BadlistPassword, "compat test, one"); err != nil {
+				return err
+			}
+			left, err := list()
+			if err != nil || len(left) != len(before)+1 || slices.Contains(left, "compat test, one") || !slices.Contains(left, "compat-two") {
+				return fmt.Errorf("after removing one: %d values, was %d: %w", len(left), len(before), err)
+			}
+			// An emptied list is still visible, not mistaken for a hidden one.
+			if err := c.RemoveSystemValues(ctx, BadlistPassword, left...); err != nil {
+				return err
+			}
+			if got, err := list(); err != nil || len(got) != 0 {
+				return fmt.Errorf("after removing all: %d values: %w", len(got), err)
+			}
+			return c.AddSystemValues(ctx, BadlistPassword, before...)
+		}},
+		{"system configuration hidden", func() error {
+			if _, visible, err := admin.SystemValues(ctx, BadlistPassword); err != nil || visible {
+				return fmt.Errorf("admin: visible %v: %w", visible, err)
+			}
+			return nil
+		}},
+		{"denied names read only", func() error {
+			// Should this start to work, the app can offer to change them.
+			err := c.AddSystemValues(ctx, DeniedName, "compatname")
+			if !NeedsWrite(err) {
+				return fmt.Errorf("add: want a 403, got %v", err)
+			}
+			got, _, err := c.SystemValues(ctx, DeniedName)
+			if err != nil || len(got) != 0 {
+				return fmt.Errorf("denied names %q: %w", got, err)
+			}
+			return nil
+		}},
 	}
 	for _, s := range steps {
 		if err := s.do(); err != nil {

@@ -42,7 +42,7 @@ Ids in paths are name, SPN or uuid; prefer uuid.
 | Groups | `/v1/group`, `/v1/group/{id}`, `.../_attr/member`, `.../_unix` (POSIX) |
 | OAuth2 clients | `/v1/oauth2` (`/_basic`, `/_public` to create), `/v1/oauth2/{rs}`, `.../_basic_secret`, `.../_scopemap/{group}`, `.../_sup_scopemap/{group}`, `.../_claimmap/...`, `.../_image` |
 | Recycle bin | `/v1/recycle_bin`, `.../{id}`, `.../{id}/_revive` (deleted entries kept up to a week); only `idm_recycle_bin_admins` sees any, for anyone else the list is empty, not a 403 (`admin` is in it, `idm_admin` is not) |
-| System | `/v1/domain` (unused: domain settings are out of scope), `/v1/system/_attr/{attr}` (denied names, password badlist), `/v1/schema` |
+| System | `/v1/domain` (unused: domain settings are out of scope), `GET /v1/system`, `/v1/system/_attr/{attr}` (denied names, password badlist), `/v1/schema` |
 | Sync | `/v1/sync_account` and friends (FreeIPA/LDAP import) |
 | Raw | `/v1/raw/{create,search,modify,delete}` (generic entries; avoid) |
 
@@ -60,7 +60,8 @@ Checked by `make compat` (values read back) on 1.11.2 and 1.12.4.
 
 - Login sessions list as `{account_id, session_id, state, issued_at, purpose}`: `issued_at` is unix seconds, `state` is `{"expiresat":N}`, `"neverexpires"` or `"revoked"`, `purpose` is `readonly`, `readwrite` or `privilegecapable`. The token payload carries the same `session_id`. Revoking is a write. Default access controls give a person's sessions to that person only: for anyone else, `idm_admin` included, the list is empty and a revoke is a 404 (service accounts are readable by their admins). A new session is listed shortly after sign-in, not at once. Revoked sessions stay listed as `revoked`.
 - Writes answer 200. A plain `DELETE` sends `[]`.
-- `_attr`: `PUT` replaces, `POST` appends, a plain `DELETE` purges, `DELETE` with values removes those (group and OAuth2 only; accounts purge the attribute).
+- `_attr`: `PUT` replaces, `POST` appends, a plain `DELETE` purges, `DELETE` with values removes those (group, OAuth2 and system; accounts purge the attribute).
+- System lists `badlist_password` and `denied_name`: `GET /v1/system` answers `[{"attrs":{...}}]`, or `[]` for an account that cannot see the entry (`admin`); the per-attribute `GET` answers `null` for that and for an empty list alike. `idm_admins` (through `idm_account_policy_admins`) can read both and change the badlist; `admin` gets a 404 on a write. `DELETE` with values removes only those, matched against the stored (lowercased) form; `DELETE` with `[]` purges the list. Nobody can write `denied_name`: the access control grants it, but the server's protected-entry rule (`server/lib/src/server/access/modify.rs`) allows only `badlist_password` on the system configuration, so it is a 403 (1.11.2, 1.12.4; same rule in master's source).
 - OAuth2 clients are changed with `PATCH` and addressed by name; there is no per-attribute `GET`.
 - OAuth2 yes/no attributes, when absent: PKCE required (`oauth2_allow_insecure_client_disable_pkce` false) and consent prompt on, both confidential clients only; `oauth2_allow_localhost_redirect` (public only), `oauth2_prefer_short_username` and `oauth2_jwt_legacy_crypto_enable` off. `oauth2_strict_redirect_uri` is ignored by redirect validation (always exact), so it is not offered.
 - Claim maps: `POST`/`DELETE` `_claimmap/{claim}/{group}` sets or removes a group's values; `POST` `_claimmap/{claim}` with `csv`, `ssv` or `array` sets the join, which is per claim. Read back as `claim:group@domain:<join char>:"v1,v2"` (`,`, space or `;`).

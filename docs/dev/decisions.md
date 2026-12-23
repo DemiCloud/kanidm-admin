@@ -35,4 +35,4 @@ Config is what the user writes; state is what the app records. State goes in `st
 
 ## Undo history is memory-only
 
-Edit > Undo (Ctrl+Z) reverses writes made in this run; the list is not saved, so nothing about entries lands on disk. Undo reads the entry again first and refuses if the values are no longer what this app wrote. Not recorded: passwords, secrets, tokens, reset links, POSIX settings and reviving from the recycle bin.
+Edit > Undo (Ctrl+Z) reverses writes made in this run; the list is not saved, so nothing about entries lands on disk. Undo reads the entry again first and refuses if the values are no longer what this app wrote. Not recorded: passwords, secrets, tokens, reset links, POSIX settings, the password badlist and reviving from the recycle bin.

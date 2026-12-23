@@ -145,7 +145,7 @@ func (r *Root) editMenu() []ui.MenuItem {
 	}
 	p := r.page()
 	if p == nil {
-		return []ui.MenuItem{undo}
+		return append([]ui.MenuItem{undo}, r.systemMenu()...)
 	}
 	create := p.newItems()
 	items := []ui.MenuItem{
@@ -157,9 +157,21 @@ func (r *Root) editMenu() []ui.MenuItem {
 	}
 	e, ok := p.current()
 	if !ok {
-		return append(items, ui.MenuItem{Label: "Nothing selected", Disabled: true})
+		items = append(items, ui.MenuItem{Label: "Nothing selected", Disabled: true})
+	} else {
+		items = append(items, p.entryMenu(p.cluster, e)...)
 	}
-	return append(items, p.entryMenu(p.cluster, e)...)
+	return append(items, r.systemMenu()...)
+}
+
+// systemMenu is what of the Edit menu concerns the server, not an entry.
+func (r *Root) systemMenu() []ui.MenuItem {
+	cluster, client := r.signedIn()
+	return []ui.MenuItem{
+		{Separator: true},
+		{Label: "Password &badlist…", Disabled: client == nil, Do: func() { r.passwordBadlist(cluster) }},
+		{Label: "Denied na&mes…", Disabled: client == nil, Do: func() { r.deniedNames(cluster) }},
+	}
 }
 
 func (r *Root) viewMenu() []ui.MenuItem {
