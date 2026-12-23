@@ -63,7 +63,9 @@ func newUsersPage(r *Root) *listPage {
 		if err != nil {
 			return nil, err
 		}
-		return append(persons, services...), nil
+		accounts := append(persons, services...)
+		resolveManagers(ctx, accounts, c.Groups)
+		return accounts, nil
 	}
 	p.keep = func(e kanidm.Entry) bool {
 		return r.prefs.ServiceAccounts || e.Get(kindAttr) != kanidm.ServiceAccount

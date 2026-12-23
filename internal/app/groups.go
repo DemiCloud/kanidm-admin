@@ -27,7 +27,11 @@ func newGroupsPage(r *Root) *listPage {
 		{title: "UUID", width: 300, value: attr("uuid"), hidden: true},
 	})
 	p.load = func(ctx context.Context, c *kanidm.Client) ([]kanidm.Entry, error) {
-		return loadKind(ctx, kanidm.Group, c.Groups)
+		groups, err := loadKind(ctx, kanidm.Group, c.Groups)
+		if err == nil {
+			resolveManagers(ctx, groups, c.Persons, c.ServiceAccounts)
+		}
+		return groups, err
 	}
 	p.create = func(cluster string) []ui.MenuItem {
 		return []ui.MenuItem{{Label: "Group...", Do: func() { r.newGroup(cluster) }}}

@@ -234,6 +234,19 @@ func TestCompatAccess(t *testing.T) {
 	must(c.AddAttr(ctx, kanidm.Group, "inner", "member", "erin"))
 	must(c.AddAttr(ctx, kanidm.Group, "outer", "member", "inner"))
 	must(c.AddAttr(ctx, kanidm.Group, "idm_people_admins", "member", "outer"))
+	// "Managed by" arrives as a UUID; it is shown, and saved back, as an SPN
+	must(c.Create(ctx, kanidm.ServiceAccount, kanidm.Attrs{"name": {"robot"}, "displayname": {"Robot"}, "entry_managed_by": {"idm_admins"}}))
+	services, err := c.ServiceAccounts(ctx)
+	must(err)
+	resolveManagers(ctx, services, c.Groups)
+	for _, s := range services {
+		if s.Get("name") == "robot" {
+			if got := s.Get(managedBy); got != "idm_admins@localhost" {
+				t.Errorf("managed by: got %q", got)
+			}
+			must(c.SetAttr(ctx, kanidm.ServiceAccount, "robot", managedBy, s.Get(managedBy)))
+		}
+	}
 	people, err := c.Persons(ctx)
 	must(err)
 	groups, err := c.Groups(ctx)
