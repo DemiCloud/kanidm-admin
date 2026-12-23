@@ -59,6 +59,9 @@ type Root struct {
 	gen    int // bumped after a change, so pages reload; UI goroutine only
 
 	history []*change // for undo; UI goroutine only
+	// earlier holds sessions this run replaced, such as the read-only one
+	// behind write mode, by cacheKey, for signOut to end. Guarded by mu.
+	earlier map[string][]string
 
 	prefs prefs // UI goroutine only
 	saved prefs // as last read or written

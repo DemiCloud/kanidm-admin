@@ -215,6 +215,8 @@ func (r *Root) signOut() {
 		return
 	}
 	r.client, r.who, r.write = client.WithToken(""), "", false
+	earlier := r.earlier[key]
+	delete(r.earlier, key)
 	r.mu.Unlock()
 	// Nothing of this session is left for the next one to see or undo.
 	r.managers = nil
@@ -222,11 +224,11 @@ func (r *Root) signOut() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		tokens := []string{client.Token()}
+		tokens := append([]string{client.Token()}, earlier...)
 		var errs []error
 		if cache != nil {
-			// In write mode the saved token is the earlier read-only one.
-			if saved := cache.Get(key); saved != "" && saved != tokens[0] {
+			// It may be from an earlier run of the app.
+			if saved := cache.Get(key); saved != "" && !slices.Contains(tokens, saved) {
 				tokens = append(tokens, saved)
 			}
 			if err := cache.Put(key, ""); err != nil {
@@ -255,9 +257,19 @@ const notSaved = "This account can make changes as soon as it signs in, so its s
 // cached; one asked for write mode, or able to write now, stays in memory.
 func (r *Root) setToken(token string, write bool) {
 	r.mu.Lock()
+	key := r.cacheKey()
+	// Only user sessions: an API token from --token-file is not one to end.
+	if old := r.client.Token(); old != token {
+		if _, ok := kanidm.ParseSession(old); ok {
+			if r.earlier == nil {
+				r.earlier = map[string][]string{}
+			}
+			r.earlier[key] = append(r.earlier[key], old)
+		}
+	}
 	r.client = r.client.WithToken(token)
 	r.write = write
-	key, client, cache := r.cacheKey(), r.client, r.cache
+	client, cache := r.client, r.cache
 	r.mu.Unlock()
 	s, ok := kanidm.ParseSession(token)
 	switch {
