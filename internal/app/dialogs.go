@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -474,6 +475,9 @@ type manager struct {
 	addName string           // the label of the button for add
 	remove  func(key string) // nil: nothing can be removed
 	extra   []button         // after Remove
+
+	removeName string // the label of the button for remove; "" is Remove
+	none       string // what an empty list says; "" is None
 }
 
 func (m *manager) refresh() {
@@ -507,7 +511,7 @@ func (m *manager) Draw(c *ui.Canvas, rect ui.Rect) {
 	}
 	m.table.Placeholder = "Loading..."
 	if m.loaded {
-		m.table.Placeholder = "None"
+		m.table.Placeholder = cmp.Or(m.none, "None")
 	}
 	x := rect.X
 	if m.add != nil {
@@ -518,7 +522,7 @@ func (m *manager) Draw(c *ui.Canvas, rect ui.Rect) {
 		if key, ok := m.selected(); ok {
 			remove = func() { m.remove(key) }
 		}
-		x += c.Button("Remove", x, rect.Y, 0, remove) + c.Cols(8, 1)
+		x += c.Button(cmp.Or(m.removeName, "Remove"), x, rect.Y, 0, remove) + c.Cols(8, 1)
 	}
 	for _, b := range m.extra {
 		x += c.Button(b.label, x, rect.Y, 0, b.do) + c.Cols(8, 1)

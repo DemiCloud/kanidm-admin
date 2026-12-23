@@ -526,6 +526,8 @@ func TestPages(t *testing.T) {
 	wait("laptop")
 	shot("sshkeys")
 	s.Key(ui.KeyTab, "ctrl")
+	wait("Issued")
+	s.Key(ui.KeyTab, "ctrl")
 	wait("Attribute")
 	shot("personattributes")
 	clickLast("Close")

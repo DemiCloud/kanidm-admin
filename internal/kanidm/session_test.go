@@ -6,6 +6,14 @@ import (
 	"time"
 )
 
+func TestParseSessionID(t *testing.T) {
+	payload := `{"session_id":"s1","purpose":"readonly"}`
+	s, ok := ParseSession("h." + base64.RawURLEncoding.EncodeToString([]byte(payload)) + ".s")
+	if !ok || s.ID != "s1" {
+		t.Errorf("ok = %v, id = %q", ok, s.ID)
+	}
+}
+
 func TestParseSession(t *testing.T) {
 	now := time.Unix(1000, 0)
 	jws := func(payload string) string {

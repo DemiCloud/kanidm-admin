@@ -221,6 +221,53 @@ func (c *Client) DeleteAPIToken(ctx context.Context, id, tokenID string) error {
 	return c.send(ctx, http.MethodDelete, none, ServiceAccount, id, "_api_token", tokenID)
 }
 
+// SessionState is when a login session ends. The server sends
+// {"expiresat": N}, "neverexpires" or "revoked".
+type SessionState struct {
+	Expiry  int64 // unix seconds; 0 if never or revoked
+	Revoked bool
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (s *SessionState) UnmarshalJSON(b []byte) error {
+	var name string
+	if json.Unmarshal(b, &name) == nil {
+		if name != "neverexpires" && name != "revoked" {
+			return errors.New("kanidm: unknown session state " + strconv.Quote(name))
+		}
+		*s = SessionState{Revoked: name == "revoked"}
+		return nil
+	}
+	var at struct {
+		Expiry *int64 `json:"expiresat"`
+	}
+	if err := json.Unmarshal(b, &at); err != nil || at.Expiry == nil {
+		return errors.New("kanidm: unknown session state")
+	}
+	*s = SessionState{Expiry: *at.Expiry}
+	return nil
+}
+
+// AuthSession is one login session of an account.
+type AuthSession struct {
+	SessionID string       `json:"session_id"`
+	State     SessionState `json:"state"`
+	Issued    int64        `json:"issued_at"`
+	Purpose   string       `json:"purpose"`
+}
+
+// AuthSessions lists an account's login sessions.
+func (c *Client) AuthSessions(ctx context.Context, id string) ([]AuthSession, error) {
+	var out []AuthSession
+	err := c.do(ctx, http.MethodGet, apiPath("account", id, "_user_auth_token"), nil, &out)
+	return out, err
+}
+
+// DeleteAuthSession revokes a login session.
+func (c *Client) DeleteAuthSession(ctx context.Context, id, sessionID string) error {
+	return c.send(ctx, http.MethodDelete, none, "account", id, "_user_auth_token", sessionID)
+}
+
 // GeneratePassword replaces a service account's password and returns it.
 func (c *Client) GeneratePassword(ctx context.Context, id string) (string, error) {
 	var out string

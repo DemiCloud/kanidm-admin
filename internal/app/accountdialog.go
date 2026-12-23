@@ -20,6 +20,8 @@ const (
 	tabSSHKeys
 )
 
+const sessionsTitle = "Sessions" // persons only
+
 // accountDialog shows one person or service account in tabs, and edits it.
 type accountDialog struct {
 	r       *Root
@@ -34,7 +36,7 @@ type accountDialog struct {
 	details, unix              *formView
 	attrs                      [][2]string
 
-	groups, creds, keys *manager // each made when its tab is first shown
+	groups, creds, keys, sessions *manager // each made when its tab is first shown
 }
 
 // openAccount opens the account. A service account waits for the names its
@@ -92,6 +94,11 @@ func (r *Root) newAccountDialog(cluster string, e kanidm.Entry, all []kanidm.Ent
 		Pages:    []ui.View{padded{d.details}, nil, nil, nil, padded{r.attrTable(func() [][2]string { return d.attrs })}},
 		OnChange: func(int) { d.show() },
 	}
+	if d.person() {
+		at := len(d.tabs.Titles) - 1 // before All attributes
+		d.tabs.Titles = slices.Insert(d.tabs.Titles, at, sessionsTitle)
+		d.tabs.Pages = slices.Insert(d.tabs.Pages, at, ui.View(nil))
+	}
 	d.d = &ui.Dialog{Title: d.title(), Body: d, BodySize: ui.Size{W: 680, H: 420}}
 	d.unixButtons()
 	posixTab(&d.tabs, d.posix.sw.On, padded{d.unix})
@@ -123,6 +130,10 @@ func (d *accountDialog) show() {
 	save := ui.DialogButton{Label: "Save", Default: true, Keep: true, Do: d.save}
 	if d.tabs.Titles[d.tabs.Selected] == posixTitle {
 		d.d.Right = append(d.d.Right, save)
+		return
+	}
+	if d.tabs.Titles[d.tabs.Selected] == sessionsTitle {
+		list(&d.sessions, func() *manager { return d.r.sessions(d.cluster, now) })
 		return
 	}
 	switch d.tabs.Selected {

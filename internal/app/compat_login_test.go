@@ -184,4 +184,78 @@ func TestCompatSignIn(t *testing.T) {
 			}
 		})
 	}
+
+	// A person lists their sessions and revokes one of them; the one doing it
+	// stays. By default an administrator can do neither for someone else.
+	login := func() (*kanidm.Client, string) {
+		t.Helper()
+		tok, err := authenticate(ctx, anon, user, pass, totp(), false, nil, webauthn.Prompts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, ok := kanidm.ParseSession(tok)
+		if !ok || s.ID == "" {
+			t.Fatal("the token names no session")
+		}
+		return anon.WithToken(tok), s.ID
+	}
+	gone, goneID := login()
+	tok, err := authenticate(ctx, anon, user, pass, totp(), true, nil, webauthn.Prompts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := anon.WithToken(tok)
+	own, _ := kanidm.ParseSession(tok)
+	keptID := own.ID
+	state := func() map[string]kanidm.SessionState {
+		t.Helper()
+		list, err := kept.AuthSessions(ctx, user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]kanidm.SessionState{}
+		for _, s := range list {
+			if s.Issued == 0 || s.Purpose == "" {
+				t.Errorf("incomplete session: %+v", s)
+			}
+			out[s.SessionID] = s.State
+		}
+		return out
+	}
+	// The server records a session shortly after it hands out the token.
+	before := state()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); before = state() {
+		_, a := before[keptID]
+		if _, b := before[goneID]; a && b {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	for _, id := range []string{keptID, goneID} {
+		if st, ok := before[id]; !ok || st.Revoked {
+			t.Fatalf("session %s: listed %v, %+v", id, ok, st)
+		}
+	}
+	if list, err := admin.AuthSessions(ctx, user); err != nil || len(list) != 0 {
+		t.Errorf("another account's sessions: %+v, %v; want none", list, err)
+	}
+	if err := admin.DeleteAuthSession(ctx, user, goneID); err == nil {
+		t.Error("another account's session: revoked, want refused")
+	}
+	if err := kept.DeleteAuthSession(ctx, user, goneID); err != nil {
+		t.Fatal(err)
+	}
+	after := state()
+	if st, ok := after[goneID]; ok && !st.Revoked {
+		t.Errorf("revoked session still listed as %+v", st)
+	}
+	if st, ok := after[keptID]; !ok || st.Revoked {
+		t.Errorf("other session: listed %v, %+v", ok, st)
+	}
+	if _, err := gone.Self(ctx); !kanidm.Rejected(err) {
+		t.Errorf("revoked session: %v, want rejected", err)
+	}
+	if _, err := kept.Self(ctx); err != nil {
+		t.Errorf("other session: %v", err)
+	}
 }

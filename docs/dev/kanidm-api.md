@@ -37,6 +37,7 @@ Ids in paths are name, SPN or uuid; prefer uuid.
 |---|---|
 | Self | `/v1/self`, `/v1/self/_applinks` |
 | Persons | `/v1/person`, `/v1/person/{id}`, `.../_attr/{attr}`, `/v1/person/_search/{id}`, `.../_unix`, `.../_ssh_pubkeys`, `.../_credential/_status`, `.../_credential/_update_intent[/{ttl}]` (reset token), `.../_update_intent_send` (email) |
+| Login sessions | `GET /v1/account/{id}/_user_auth_token`, `DELETE .../_user_auth_token/{session_id}` |
 | Service accounts | `/v1/service_account`, `.../{id}`, `.../_api_token[/{token_id}]`, `.../_credential/_generate`, `.../_into_person` |
 | Groups | `/v1/group`, `/v1/group/{id}`, `.../_attr/member`, `.../_unix` (POSIX) |
 | OAuth2 clients | `/v1/oauth2` (`/_basic`, `/_public` to create), `/v1/oauth2/{rs}`, `.../_basic_secret`, `.../_scopemap/{group}`, `.../_sup_scopemap/{group}`, `.../_claimmap/...`, `.../_image` |
@@ -57,6 +58,7 @@ Ids in paths are name, SPN or uuid; prefer uuid.
 
 Checked by `make compat` (values read back) on 1.11.2 and 1.12.4.
 
+- Login sessions list as `{account_id, session_id, state, issued_at, purpose}`: `issued_at` is unix seconds, `state` is `{"expiresat":N}`, `"neverexpires"` or `"revoked"`, `purpose` is `readonly`, `readwrite` or `privilegecapable`. The token payload carries the same `session_id`. Revoking is a write. Default access controls give a person's sessions to that person only: for anyone else, `idm_admin` included, the list is empty and a revoke is a 404 (service accounts are readable by their admins). A new session is listed shortly after sign-in, not at once. Revoked sessions stay listed as `revoked`.
 - Writes answer 200. A plain `DELETE` sends `[]`.
 - `_attr`: `PUT` replaces, `POST` appends, a plain `DELETE` purges, `DELETE` with values removes those (group and OAuth2 only; accounts purge the attribute).
 - OAuth2 clients are changed with `PATCH` and addressed by name; there is no per-attribute `GET`.

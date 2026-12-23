@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/url"
@@ -576,6 +577,70 @@ func (r *Root) apiTokens(cluster string, now func() kanidm.Entry) *manager {
 				}, nil)
 			})
 		})
+}
+
+// ownSession reports whether id is the session the app is signed in with.
+func (r *Root) ownSession(id string) bool {
+	_, c := r.signedIn()
+	if c == nil {
+		return false
+	}
+	s, ok := kanidm.ParseSession(c.Token())
+	return ok && id != "" && s.ID == id
+}
+
+// sessions lists the login sessions of the account that now returns, newest
+// first.
+func (r *Root) sessions(cluster string, now func() kanidm.Entry) *manager {
+	id := now().Get("uuid")
+	cols := []ui.Column{{Title: "Issued", Width: 150}, {Title: "Expires", Width: 150}, {Title: "Access", Width: 150}, {Title: "Current", Width: 110}}
+	m := r.newManager(cluster, "", cols,
+		func(ctx context.Context, c *kanidm.Client) ([]item, error) {
+			list, err := c.AuthSessions(ctx, id)
+			slices.SortStableFunc(list, func(a, b kanidm.AuthSession) int { return cmp.Compare(b.Issued, a.Issued) })
+			own, _ := kanidm.ParseSession(c.Token())
+			var out []item
+			for _, s := range list {
+				expiry, current := "never", ""
+				switch {
+				case s.State.Revoked:
+					expiry = "revoked"
+				case s.State.Expiry != 0:
+					expiry = unixTime(s.State.Expiry)
+				}
+				if s.SessionID == own.ID {
+					current = "this app"
+				}
+				out = append(out, item{s.SessionID, []string{unixTime(s.Issued), expiry, s.Purpose, current}})
+			}
+			return out, err
+		},
+		nil,
+		func(sessionID string) {
+			msg := "Revoke this session of " + now().Get("name") + " on " + cluster + "?"
+			if r.ownSession(sessionID) {
+				msg += "\nThis app is using it: revoking it may sign this app out."
+			}
+			r.app.ConfirmDanger("Revoke session", msg, "Revoke", func() {
+				// Not run as a change: after the app's own session, a reload
+				// would only be rejected.
+				r.run(cluster, "Revoke session", false, func(ctx context.Context, c *kanidm.Client) error {
+					return c.DeleteAuthSession(ctx, id, sessionID)
+				}, func() {
+					// Looked up again: entering write mode replaces the session.
+					if r.ownSession(sessionID) {
+						r.expired(func() { r.gen++ })
+						return
+					}
+					r.gen++
+					r.app.Toast("Revoke session: done")
+				})
+			})
+		})
+	m.removeName = "Revoke"
+	// The server answers with an empty list, not an error.
+	m.none = "None visible. By default only the account itself sees its sessions."
+	return m
 }
 
 func (r *Root) generatePassword(cluster string, e kanidm.Entry) {

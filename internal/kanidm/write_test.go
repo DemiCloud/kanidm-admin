@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 )
 
@@ -56,6 +57,59 @@ func TestWrites(t *testing.T) {
 			}
 			if got != tt.want {
 				t.Errorf("sent %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAuthSessions(t *testing.T) {
+	ctx := context.Background()
+	entry := func(state string) string {
+		return `[{"account_id":"u1","session_id":"s1","state":` + state + `,"issued_at":100,"purpose":"readonly"}]`
+	}
+	tests := []struct {
+		name, state string
+		want        SessionState
+		bad         bool
+	}{
+		{"expires", `{"expiresat":200}`, SessionState{Expiry: 200}, false},
+		{"never", `"neverexpires"`, SessionState{}, false},
+		{"revoked", `"revoked"`, SessionState{Revoked: true}, false},
+		{"unknown name", `"paused"`, SessionState{}, true},
+		{"unknown object", `{"other":1}`, SessionState{}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				b, _ := io.ReadAll(r.Body)
+				got = append(got, r.Method+" "+r.URL.EscapedPath()+" "+string(b))
+				if r.Method == http.MethodGet {
+					io.WriteString(w, entry(tt.state))
+				}
+			}))
+			defer srv.Close()
+			c, err := New(Options{BaseURL: srv.URL, Token: "t"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			list, err := c.AuthSessions(ctx, "u1")
+			if (err != nil) != tt.bad {
+				t.Fatalf("err = %v, want error %v", err, tt.bad)
+			}
+			if tt.bad {
+				return
+			}
+			want := AuthSession{SessionID: "s1", State: tt.want, Issued: 100, Purpose: "readonly"}
+			if len(list) != 1 || list[0] != want {
+				t.Fatalf("got %+v, want %+v", list, want)
+			}
+			if err := c.DeleteAuthSession(ctx, "u1", "s1"); err != nil {
+				t.Fatal(err)
+			}
+			sent := []string{"GET /v1/account/u1/_user_auth_token ", "DELETE /v1/account/u1/_user_auth_token/s1 []"}
+			if !slices.Equal(got, sent) {
+				t.Errorf("sent %q, want %q", got, sent)
 			}
 		})
 	}

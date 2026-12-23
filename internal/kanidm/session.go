@@ -10,6 +10,7 @@ import (
 // Session is what a user session token says about itself. It is read without
 // verification, for display only; the server decides what is allowed.
 type Session struct {
+	ID         string    // the session_id the server lists it under
 	Expiry     time.Time // zero: does not expire
 	WriteUntil time.Time // zero: no write access
 }
@@ -32,6 +33,7 @@ func ParseSession(token string) (Session, bool) {
 		return Session{}, false
 	}
 	var claims struct {
+		ID      string          `json:"session_id"`
 		Expiry  int64           `json:"expiry"`
 		Purpose json.RawMessage `json:"purpose"`
 	}
@@ -44,7 +46,7 @@ func ParseSession(token string) (Session, bool) {
 		}
 		return time.Unix(n, 0)
 	}
-	s := Session{Expiry: unix(claims.Expiry)}
+	s := Session{ID: claims.ID, Expiry: unix(claims.Expiry)}
 	var mode string
 	if json.Unmarshal(claims.Purpose, &mode) == nil {
 		return s, mode == "readonly"
