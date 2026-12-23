@@ -541,15 +541,15 @@ func (r *Root) apiTokens(cluster string, now func() kanidm.Entry) *manager {
 		},
 		func() {
 			label := text("Label", "", "backup host")
-			expiry := dateInput("Expires", "", "")
+			expiry := dateInput("Expires", "")
 			write := toggle("Can write", false)
 			r.form("New API token", "Create", func() string {
 				l := label.val()
 				if l == "" {
 					return "A label is required."
 				}
-				if expiry.missing() {
-					return "Choose an expiry date, or switch Expires off."
+				if msg := expiry.dateError(); msg != "" {
+					return msg
 				}
 				when, err := parseTime(expiry.val())
 				if err != nil {

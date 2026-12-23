@@ -1,7 +1,7 @@
 github.com/DemiCloud/DemiBase v0.6.0 h1:wpKb/iGy/8mGycPlRqVLv6lXSOsfYoat1/qp5G86ykE=
 github.com/DemiCloud/DemiBase v0.6.0/go.mod h1:IBQs2YzGXNwsQBxPNL/4avb8h5iMby5BmkCzxGbHJ50=
-github.com/DemiCloud/DemiGlass v0.14.1 h1:DlvCzRLNEdKoSEG0uYiiUJCTM/zYrAzT1BcuSeonVIc=
-github.com/DemiCloud/DemiGlass v0.14.1/go.mod h1:pi6BhidihIznRZMy/acYfcZAHAR26D4Wm59JL6XELj4=
+github.com/DemiCloud/DemiGlass v0.14.2 h1:gSJJBl9tX3mN6NiVA+EV3RHnXcfcQka7btYHskE4kQ0=
+github.com/DemiCloud/DemiGlass v0.14.2/go.mod h1:pi6BhidihIznRZMy/acYfcZAHAR26D4Wm59JL6XELj4=
 github.com/ebitengine/purego v0.11.3 h1:OB+JLpdm7ioymhyA+6s5kbb/uOuYycAgL8NNTFc5MLg=
 github.com/ebitengine/purego v0.11.3/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
 github.com/gdamore/encoding v1.0.1 h1:YzKZckdBL6jVt2Gc+5p82qhrGiqMdG/eNs6Wy0u3Uhw=

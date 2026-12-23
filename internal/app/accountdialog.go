@@ -74,8 +74,8 @@ func (r *Root) newAccountDialog(cluster string, e kanidm.Entry, all []kanidm.Ent
 	} else {
 		d.other = managerPick(e.Get(managedBy), "", all)
 	}
-	d.from = dateInput("Valid from", "Starts later", e.Get("account_valid_from"))
-	d.expires = dateInput("Expires", "", e.Get("account_expire"))
+	d.from = dateInput("Valid from", e.Get("account_valid_from"))
+	d.expires = dateInput("Expires", e.Get("account_expire"))
 	d.posix = toggle("POSIX", isPosix(e))
 	d.lockPosix()
 	d.gid = text("GID number", e.Get("gidnumber"), "empty: chosen by the server")
@@ -232,7 +232,7 @@ func (d *accountDialog) sync() {
 	follow(d.shell, "loginshell")
 	// The server may write a date another way than it was typed.
 	date := func(in *input, attr string) {
-		if !in.missing() && (sameTime(in.val(), old.Get(attr)) || sameTime(in.val(), now.Get(attr))) {
+		if in.dateError() == "" && (sameTime(in.val(), old.Get(attr)) || sameTime(in.val(), now.Get(attr))) {
 			in.set(now.Get(attr))
 		}
 	}
@@ -278,8 +278,8 @@ func (d *accountDialog) save() {
 	set := map[string]string{} // written one attribute at a time
 	var warnings []string
 	for _, in := range []*input{d.from, d.expires} {
-		if in.missing() {
-			fail("Choose a date for " + in.label + ", or switch it off.")
+		if msg := in.dateError(); msg != "" {
+			fail(msg)
 			return
 		}
 	}

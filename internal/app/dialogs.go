@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -93,10 +94,10 @@ func toggle(label string, on bool) *input {
 	return &input{label: label, sw: &ui.Switch{On: on}}
 }
 
-// dateInput is a date that can be left out: on names the switch that says it
-// is there, and value is the timestamp it stands for, "" for none.
-func dateInput(label, on, value string) *input {
-	in := &input{label: label, sw: &ui.Switch{Label: on}, date: &ui.DatePicker{}}
+// dateInput is a date that can be left out, with a switch that says it is
+// there; value is the timestamp it stands for, "" for none.
+func dateInput(label, value string) *input {
+	in := &input{label: label, sw: &ui.Switch{}, date: &ui.DatePicker{}}
 	in.set(value)
 	return in
 }
@@ -111,8 +112,19 @@ func dayOf(s string) time.Time {
 	return time.Date(y, m, d, 0, 0, 0, 0, time.Local)
 }
 
-// missing reports whether a date is switched on with no day chosen.
-func (in *input) missing() bool { return in.date != nil && in.sw.On && in.date.Value.IsZero() }
+// dateError says why a date that is switched on cannot be used, or "".
+func (in *input) dateError() string {
+	switch {
+	case in.date == nil || !in.sw.On:
+		return ""
+	case in.date.Invalid():
+		// The picker still holds the day before; it must not be saved.
+		return fmt.Sprintf("%s: %q is not a date.", in.label, in.date.InvalidText())
+	case in.date.Value.IsZero():
+		return "Choose a date for " + in.label + ", or switch it off."
+	}
+	return ""
+}
 
 // unset is the drop-down item that stands for no value.
 const unset = "(unset)"
@@ -217,13 +229,10 @@ func (f *formView) Draw(c *ui.Canvas, r ui.Rect) {
 	for i, in := range f.inputs {
 		c.Text(in.label, r.X, y+mid, 14, false, th.Text)
 		if in.date != nil {
-			if in.sw.Label == "" {
-				c.Label(in.label) // else the switch is named for what it says
-			}
+			c.Label(in.label)
 			in.sw.Draw(c, r.X+lw, y)
 			in.date.Disabled = !in.sw.On
-			// The pickers line up, whatever the switches say.
-			x := lw + c.Cols(150, 18)
+			x := lw + c.Cols(56, 7)
 			c.Label(in.label)
 			in.date.Draw(c, r.X+x, y, min(c.Cols(160, 16), r.W-x))
 		} else if in.sw != nil {

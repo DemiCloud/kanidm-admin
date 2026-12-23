@@ -382,12 +382,12 @@ func TestPages(t *testing.T) {
 	invoke(ui.RoleSwitch, "Expires")
 	shot("expiryoff")
 	invoke(ui.RoleSwitch, "Expires")
-	invoke(ui.RoleSwitch, "Starts later")
+	invoke(ui.RoleSwitch, "Valid from")
 	clickLast("Save")
 	wait("Choose a date for Valid from")
 	shot("nodate")
 	clickLast("OK")
-	invoke(ui.RoleSwitch, "Starts later")
+	invoke(ui.RoleSwitch, "Valid from")
 	s.Key(ui.KeyTab) // wherever focus is, the name field is clicked next
 	clickLast("Alice")
 	s.Key(ui.KeyA, "ctrl")
@@ -417,6 +417,16 @@ func TestPages(t *testing.T) {
 		}
 		t.Fatalf("no date:\n%s", s.Tree())
 	}
+	// Text that is no date is refused, not replaced by the day before.
+	date()
+	s.Type("20301399")
+	s.Key(ui.KeyReturn)
+	clickLast("Save")
+	wait("is not a date")
+	shot("baddate")
+	clickLast("OK")
+	s.Frame()
+
 	date()
 	shot("calendar")
 	s.Type("20300115")
@@ -502,7 +512,7 @@ func TestPages(t *testing.T) {
 	invoke(ui.RoleSwitch, "Expires")
 	shot("newtoken")
 	clickLast("Create")
-	wait("Choose an expiry date")
+	wait("Choose a date for Expires")
 	clickLast("Cancel")
 	wait("Generate Password")
 	shot("apitokens")
