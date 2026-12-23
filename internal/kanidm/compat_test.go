@@ -72,6 +72,24 @@ func TestCompat(t *testing.T) {
 	}
 	var alice, team, bot string // uuids
 	const app = "wiki"          // OAuth2 routes take the name
+	// holds lists again and compares all values of attr on the named entry.
+	holds := func(list func(context.Context) ([]Entry, error), name, attr string, want ...string) error {
+		all, err := list(ctx)
+		if err != nil {
+			return err
+		}
+		for _, e := range all {
+			if e.Get("name") != name && e.Get("oauth2_rs_name") != name {
+				continue
+			}
+			got := slices.Sorted(slices.Values(e.Attrs[attr]))
+			if !slices.Equal(got, slices.Sorted(slices.Values(want))) {
+				return fmt.Errorf("%s of %s: %q, want %q", attr, name, got, want)
+			}
+			return nil
+		}
+		return fmt.Errorf("%s is not listed", name)
+	}
 
 	steps := []struct {
 		name string
@@ -87,6 +105,36 @@ func TestCompat(t *testing.T) {
 		{"list groups", func() (err error) { team, err = find(c.Groups, "name", "team"); return err }},
 		{"patch person", func() error { return c.Patch(ctx, Person, alice, Attrs{"displayname": {"Alice A"}}) }},
 		{"set attribute", func() error { return c.SetAttr(ctx, Person, alice, "mail", "alice@example.com") }},
+		{"read back person", func() error {
+			return errors.Join(holds(c.Persons, "alice", "displayname", "Alice A"),
+				holds(c.Persons, "alice", "mail", "alice@example.com"))
+		}},
+		{"validity", func() error {
+			// An offset must come back as the same instant, which the app parses.
+			at := "2099-01-02T03:04:05+02:00"
+			if err := c.Patch(ctx, Person, alice, Attrs{"account_expire": {at}, "account_valid_from": {"2000-01-01T00:00:00Z"}}); err != nil {
+				return err
+			}
+			got, err := c.Attr(ctx, Person, alice, "account_expire")
+			if err != nil || len(got) != 1 {
+				return fmt.Errorf("account_expire: %q %v", got, err)
+			}
+			want, _ := time.Parse(time.RFC3339, at)
+			if t, err := time.Parse(time.RFC3339, got[0]); err != nil || !t.Equal(want) {
+				return fmt.Errorf("account_expire: %q %v", got[0], err)
+			}
+			return nil
+		}},
+		{"clear validity", func() error {
+			if err := c.Patch(ctx, Person, alice, Attrs{"account_expire": {}}); err != nil {
+				return err
+			}
+			if err := c.SetAttr(ctx, Person, alice, "account_valid_from"); err != nil {
+				return err
+			}
+			return errors.Join(holds(c.Persons, "alice", "account_expire"),
+				holds(c.Persons, "alice", "account_valid_from"))
+		}},
 		{"add member", func() error { return c.AddAttr(ctx, Group, team, "member", "alice") }},
 		{"read members", func() error {
 			m, err := c.Attr(ctx, Group, team, "member")
@@ -96,12 +144,55 @@ func TestCompat(t *testing.T) {
 			return err
 		}},
 		{"remove member", func() error { return c.RemoveAttr(ctx, Group, team, "member", "alice") }},
+		{"remove one of two members", func() error {
+			if err := c.AddAttr(ctx, Group, team, "member", "alice", "idm_admin"); err != nil {
+				return err
+			}
+			if err := c.RemoveAttr(ctx, Group, team, "member", "alice"); err != nil {
+				return err
+			}
+			return holds(c.Groups, "team", "member", "idm_admin@localhost")
+		}},
+		{"account policy", func() error {
+			if err := c.AddAttr(ctx, Group, team, "class", "account_policy"); err != nil {
+				return err
+			}
+			for attr, values := range map[string][]string{
+				"authsession_expiry":           {"3600"},
+				"privilege_expiry":             {"600"},
+				"auth_password_minimum_length": {"16"},
+				"credential_type_minimum":      {"any", "mfa", "passkey", "attested_passkey"},
+			} {
+				for _, v := range values {
+					if err := c.SetAttr(ctx, Group, team, attr, v); err != nil {
+						return fmt.Errorf("%s=%s: %w", attr, v, err)
+					}
+					if err := holds(c.Groups, "team", attr, v); err != nil {
+						return err
+					}
+				}
+				if err := c.SetAttr(ctx, Group, team, attr); err != nil {
+					return fmt.Errorf("clear %s: %w", attr, err)
+				}
+				if err := holds(c.Groups, "team", attr); err != nil {
+					return err
+				}
+			}
+			return nil
+		}},
 		{"posix group", func() error { return c.UnixExtend(ctx, Group, team, nil, "") }},
 		{"posix person", func() error { return c.UnixExtend(ctx, Person, alice, nil, "/bin/sh") }},
 		{"posix password", func() error { return c.SetUnixPassword(ctx, alice, "a long throwaway passphrase 42") }},
 		{"remove posix person", func() error { return c.UnixRemove(ctx, Person, alice) }},
 		{"remove posix group", func() error { return c.UnixRemove(ctx, Group, team) }},
 		{"add ssh key", func() error { return c.AddSSHKey(ctx, Person, alice, "laptop", testSSHKey) }},
+		{"read ssh key", func() error {
+			got, err := c.Attr(ctx, Person, alice, "ssh_publickey")
+			if err == nil && !slices.Equal(got, []string{"laptop: " + testSSHKey}) {
+				err = fmt.Errorf("keys: %q", got)
+			}
+			return err
+		}},
 		{"delete ssh key", func() error { return c.DeleteSSHKey(ctx, Person, alice, "laptop") }},
 		{"credentials", func() error { _, err := c.Credentials(ctx, alice); return err }},
 		{"reset link", func() error { _, err := c.ResetIntent(ctx, alice, 600); return err }},
@@ -132,6 +223,21 @@ func TestCompat(t *testing.T) {
 		{"list clients", func() error { _, err := find(c.OAuth2Clients, "name", app); return err }},
 		{"patch client", func() error { return c.Patch(ctx, OAuth2, app, Attrs{"displayname": {"Team wiki"}}) }},
 		{"scope map", func() error { return c.SetScopeMap(ctx, app, "team", false, []string{"openid"}) }},
+		{"read scope map", func() error {
+			return holds(c.OAuth2Clients, app, "oauth2_rs_scope_map", `team@localhost: {"openid"}`)
+		}},
+		{"redirect urls", func() error {
+			const a, one, two = "oauth2_rs_origin", "https://wiki.example.com/a", "https://wiki.example.com/b"
+			for _, u := range []string{one, two} {
+				if err := c.AddAttr(ctx, OAuth2, app, a, u); err != nil {
+					return err
+				}
+			}
+			if err := c.RemoveAttr(ctx, OAuth2, app, a, one); err != nil {
+				return err
+			}
+			return holds(c.OAuth2Clients, app, a, two)
+		}},
 		{"delete scope map", func() error { return c.DeleteScopeMap(ctx, app, "team", false) }},
 		{"client secret", func() error { _, err := c.BasicSecret(ctx, app); return err }},
 		{"reset client secret", func() error { return c.ResetBasicSecret(ctx, app) }},

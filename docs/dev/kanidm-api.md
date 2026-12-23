@@ -53,13 +53,13 @@ Ids in paths are name, SPN or uuid; prefer uuid.
 - Account policy lives on groups (auth expiry, credential type minimum, password length, privilege expiry, WebAuthn CA lists).
 - The `kanidm` CLI keeps tokens in `~/.cache/kanidm_tokens` and config in `~/.config/kanidm`; this app does not read them (see decisions.md).
 
-## Write formats (not yet verified against a server)
+## Write formats
 
-Taken from the client sources; confirm each, then move it above.
+Checked by `make compat` (values read back) on 1.11.2 and 1.12.4.
 
 - Writes answer 200. A plain `DELETE` sends `[]`.
-- `_attr`: `PUT` replaces, `POST` appends, `DELETE` with values removes those (group and OAuth2 only; accounts purge the attribute).
+- `_attr`: `PUT` replaces, `POST` appends, a plain `DELETE` purges, `DELETE` with values removes those (group and OAuth2 only; accounts purge the attribute).
 - OAuth2 clients are changed with `PATCH` and addressed by name; there is no per-attribute `GET`.
-- SSH key values read back as `tag: key`; scope maps as `group@domain: {"openid", "email"}`.
-- Validity: `account_expire`, `account_valid_from`, RFC 3339.
-- Account policy needs class `account_policy` on the group.
+- SSH key values read back as `tag: key`; scope maps as `group@domain: {"openid"}`; members as SPNs.
+- Validity: `account_expire`, `account_valid_from`, RFC 3339 (any offset; the instant is kept). `PATCH` with an empty list clears.
+- Account policy needs class `account_policy` on the group. `credential_type_minimum` takes `any`, `mfa`, `passkey`, `attested_passkey`.

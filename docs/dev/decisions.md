@@ -10,9 +10,9 @@ The CLI is Rust and not always installed; parsing its output is brittle and cann
 
 DemiGlass picks the backend at run time (`-tags tui` compiles the terminal one in). One widget tree means the TUI is never a second-class port. The cost is a few hundred KB of tcell.
 
-## DemiGlass via `replace ../DemiGlass`
+## DemiGlass pinned, no toolkit workarounds
 
-DemiGlass is pre-1.0 and changes without notice; we develop both together. Pin a tag and drop the `replace` only when releasing.
+DemiGlass is pre-1.0 and changes without notice, so `go.mod` pins a tag or pushed commit; a local `replace ../DemiGlass` is never committed. Missing features go into DemiGlass, not around it here.
 
 ## TOML config via pelletier/go-toml/v2
 
