@@ -135,7 +135,7 @@ func TestPages(t *testing.T) {
 	shot("members")
 	click("Add...")
 	wait("Add a member to developers")
-	click("type to filter")
+	wait("type to filter")
 	s.Type("idm")
 	wait("idm_admins")
 	shot("memberpick")

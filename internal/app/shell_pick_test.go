@@ -25,6 +25,7 @@ func TestSuggestInput(t *testing.T) {
 				if err := s.ClickText(tc.value); err != nil {
 					t.Fatal(err)
 				}
+				s.Key(ui.KeyA, "ctrl") // a click places the caret; replace it all
 				s.Type(tc.typed)
 				s.Frame()
 			}

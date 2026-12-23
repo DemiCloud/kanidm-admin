@@ -166,6 +166,11 @@ func (f *formView) Draw(c *ui.Canvas, r ui.Rect) {
 			in.sw.Draw(c, r.X+lw, y)
 		} else if in.pick != nil {
 			c.Label(in.label)
+			// Before Draw, as for a field.
+			if i == f.first && !f.focused {
+				c.Focus(in.pick)
+				f.focused = true
+			}
 			in.pick.Draw(c, r.X+lw, y, r.W-lw)
 		} else {
 			c.Label(in.label)
