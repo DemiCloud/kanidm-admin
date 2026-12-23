@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"maps"
 	"slices"
 	"strings"
 
@@ -45,23 +44,9 @@ func newClientsPage(r *Root) *listPage {
 		do := func(label string, fn func(string, kanidm.Entry)) ui.MenuItem {
 			return ui.MenuItem{Label: label, Do: func() { fn(cluster, e) }}
 		}
-		items := []ui.MenuItem{
-			do("Edit", r.editClient),
-			do("Settings", r.editClientSettings),
-			do("Redirect URLs", r.redirects),
-			do("Scope maps", func(cl string, e kanidm.Entry) { r.scopeMaps(cl, e, false) }),
-			do("Supplementary scope maps", func(cl string, e kanidm.Entry) { r.scopeMaps(cl, e, true) }),
-			do("Claim maps", r.claimMaps),
-			do("Set image", r.setImage),
-		}
-		if len(e.Attrs["image"]) > 0 {
-			items = append(items, do("Remove image", r.removeImage))
-		}
-		if !isPublic(e) {
-			items = append(items, do("Show secret", r.showSecret), do("Reset secret", r.resetSecret))
-		}
-		return append(items, ui.MenuItem{Separator: true}, do("Delete", r.deleteEntry))
+		return []ui.MenuItem{do("Open", r.openClient), {Separator: true}, do("Delete", r.deleteEntry)}
 	}
+	p.open, p.opens = r.openClient, true
 	return p
 }
 
@@ -87,27 +72,6 @@ func (r *Root) newClient(cluster string, public bool) {
 	}, name, display, landing)
 }
 
-func (r *Root) editClient(cluster string, e kanidm.Entry) {
-	id := e.Get("name")
-	name := text("Name", e.Get("name"), "")
-	display := text("Display name", e.Get("displayname"), "")
-	landing := text("Landing page", e.Get("oauth2_rs_origin_landing"), "")
-	fields := map[string]*input{"name": name, "displayname": display, "oauth2_rs_origin_landing": landing}
-	r.form("Edit "+id, "Save", func() string {
-		patch := changed(e, fields)
-		if len(patch) == 0 {
-			return ""
-		}
-		if name.val() == "" {
-			return "Name cannot be empty."
-		}
-		r.record(cluster, "Save "+id, attrsChange(kanidm.OAuth2, e.Get("uuid"), slices.Sorted(maps.Keys(patch)), func(ctx context.Context, c *kanidm.Client) error {
-			return c.Patch(ctx, kanidm.OAuth2, id, patch)
-		}), nil)
-		return ""
-	}, name, display, landing)
-}
-
 // clientEntry reads a client again: it has no per-attribute GET.
 func clientEntry(ctx context.Context, c *kanidm.Client, uuid string) (kanidm.Entry, error) {
 	all, err := c.OAuth2Clients(ctx)
@@ -119,10 +83,10 @@ func clientEntry(ctx context.Context, c *kanidm.Client, uuid string) (kanidm.Ent
 	return kanidm.Entry{}, err
 }
 
-func (r *Root) redirects(cluster string, e kanidm.Entry) {
+func (r *Root) redirects(cluster string, e kanidm.Entry) *manager {
 	name, uuid := e.Get("name"), e.Get("uuid")
 	const a = "oauth2_rs_origin"
-	r.manage("Redirect URLs of "+name, "Add Redirect URL", []ui.Column{{Title: "URL", Width: 600}},
+	return r.newManager(cluster, "Add Redirect URL", []ui.Column{{Title: "URL", Width: 600}},
 		func(ctx context.Context, c *kanidm.Client) ([]item, error) {
 			got, err := clientEntry(ctx, c, uuid)
 			var out []item
@@ -159,13 +123,13 @@ func parseScopeMap(v string) (group, scopes string) {
 	return group, strings.NewReplacer("{", "", "}", "", "\"", "").Replace(rest)
 }
 
-func (r *Root) scopeMaps(cluster string, e kanidm.Entry, sup bool) {
+func (r *Root) scopeMaps(cluster string, e kanidm.Entry, sup bool) *manager {
 	name, uuid := e.Get("name"), e.Get("uuid")
-	a, title := "oauth2_rs_scope_map", "Scope maps of "+name
+	a := "oauth2_rs_scope_map"
 	if sup {
-		a, title = "oauth2_rs_sup_scope_map", "Supplementary scope maps of "+name
+		a = "oauth2_rs_sup_scope_map"
 	}
-	r.manage(title, "Add Scope Map", []ui.Column{{Title: "Group", Width: 260}, {Title: "Scopes", Width: 360}},
+	return r.newManager(cluster, "Add Scope Map", []ui.Column{{Title: "Group", Width: 260}, {Title: "Scopes", Width: 360}},
 		func(ctx context.Context, c *kanidm.Client) ([]item, error) {
 			got, err := clientEntry(ctx, c, uuid)
 			var out []item

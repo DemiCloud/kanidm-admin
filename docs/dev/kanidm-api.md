@@ -62,7 +62,7 @@ Checked by `make compat` (values read back) on 1.11.2 and 1.12.4.
 - OAuth2 clients are changed with `PATCH` and addressed by name; there is no per-attribute `GET`.
 - OAuth2 yes/no attributes, when absent: PKCE required (`oauth2_allow_insecure_client_disable_pkce` false) and consent prompt on, both confidential clients only; `oauth2_allow_localhost_redirect` (public only), `oauth2_prefer_short_username` and `oauth2_jwt_legacy_crypto_enable` off. `oauth2_strict_redirect_uri` is ignored by redirect validation (always exact), so it is not offered.
 - Claim maps: `POST`/`DELETE` `_claimmap/{claim}/{group}` sets or removes a group's values; `POST` `_claimmap/{claim}` with `csv`, `ssv` or `array` sets the join, which is per claim. Read back as `claim:group@domain:<join char>:"v1,v2"` (`,`, space or `;`).
-- Client image: multipart `POST` `_image` (field `image`), `DELETE` to remove; PNG, JPEG, GIF, WebP or SVG up to 256 KiB and 1024x1024. The attribute reads back as a hash.
+- Client image: multipart `POST` `_image` (field `image`), `DELETE` to remove; PNG, JPEG, GIF, WebP or SVG up to 256 KiB and 1024x1024. The attribute reads back as a hash. Read the image itself with `GET /ui/images/oauth2/{name}` (a web UI route that takes the same bearer token).
 - SSH key values read back as `tag: key`; scope maps as `group@domain: {"openid"}`; members as SPNs.
 - Validity: `account_expire`, `account_valid_from`, RFC 3339 (any offset; the instant is kept). `PATCH` with an empty list clears.
 - Account policy needs class `account_policy` on the group. `credential_type_minimum` takes `any`, `mfa`, `passkey`, `attested_passkey`.

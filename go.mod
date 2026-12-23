@@ -16,7 +16,7 @@ require (
 	github.com/lucasb-eyer/go-colorful v1.3.0 // indirect
 	github.com/rivo/uniseg v0.4.7 // indirect
 	github.com/spf13/pflag v1.1.0
-	golang.org/x/image v0.49.0 // indirect
+	golang.org/x/image v0.49.0
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/term v0.37.0 // indirect
 	golang.org/x/text v0.45.0 // indirect

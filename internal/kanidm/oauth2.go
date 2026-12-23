@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
+	"net/url"
 	"path/filepath"
 	"strings"
 )
@@ -70,6 +71,29 @@ func (c *Client) SetImage(ctx context.Context, rs, filename string, data []byte)
 		return &Error{Status: resp.StatusCode, Body: strings.TrimSpace(string(msg))}
 	}
 	return nil
+}
+
+// Image retrieves a client's image.
+func (c *Client) Image(ctx context.Context, rs string) ([]byte, error) {
+	// Served by the web UI rather than the API, but it takes the same token.
+	path := "/ui/images/oauth2/" + url.PathEscape(rs)
+	resp, err := c.roundTrip(ctx, http.MethodGet, path, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+		return nil, &Error{Status: resp.StatusCode, Body: strings.TrimSpace(string(msg))}
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, MaxImage+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > MaxImage {
+		return nil, fmt.Errorf("kanidm: image is over %d KiB", MaxImage>>10)
+	}
+	return data, nil
 }
 
 // DeleteImage removes a client's image.

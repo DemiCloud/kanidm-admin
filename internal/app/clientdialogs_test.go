@@ -1,6 +1,9 @@
 package app
 
 import (
+	"bytes"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,13 +20,18 @@ import (
 	"github.com/DemiCloud/kanidm-admin/internal/kanidm"
 )
 
-// The client dialogs open from the Edit menu and write what they say.
+// The client dialog shows a client in tabs and writes what they say.
 func TestClientDialogs(t *testing.T) {
 	answers := map[string]string{
 		"/status":    `true`,
 		"/v1/self":   `{"youare":{"attrs":{"uuid":["u0"],"spn":["admin@idm.example.com"]}}}`,
-		"/v1/oauth2": `[{"attrs":{"uuid":["c1"],"name":["wiki"],"class":["oauth2_resource_server_basic"],"image":["abc"],"oauth2_rs_claim_map":["role:team@idm.example.com:;:\"reader,writer\""]}}]`,
+		"/v1/oauth2": `[{"attrs":{"uuid":["c1"],"name":["wiki"],"class":["oauth2_resource_server_basic"],"image":["abc"],"displayname":["Team wiki"],"oauth2_rs_claim_map":["role:team@idm.example.com:;:\"reader,writer\""]}}]`,
 	}
+	var picture bytes.Buffer
+	if err := png.Encode(&picture, image.NewRGBA(image.Rect(0, 0, 4, 4))); err != nil {
+		t.Fatal(err)
+	}
+	answers["/ui/images/oauth2/wiki"] = picture.String()
 	var mu sync.Mutex
 	var writes []string
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -75,17 +83,20 @@ func TestClientDialogs(t *testing.T) {
 			return slices.ContainsFunc(writes, func(w string) bool { return strings.Contains(w, part) })
 		})
 	}
-	menu := func(item string) {
+	tab := func(name string) {
 		t.Helper()
-		click("Edit")
-		click(item)
+		if err := s.Invoke(ui.RoleTab, name); err != nil {
+			t.Fatal(err)
+		}
+		s.Frame()
 	}
 
 	until("sign-in", func() bool { return s.Has("Signed in") })
 	click("Clients")
 	click("wiki")
+	click("Edit")
+	click("Open")
 
-	menu("Settings")
 	until("the switch", func() bool { _, ok := s.FindNode(ui.RoleSwitch, "Require PKCE"); return ok })
 	if err := s.Invoke(ui.RoleSwitch, "Require PKCE"); err != nil {
 		t.Fatal(err)
@@ -94,21 +105,28 @@ func TestClientDialogs(t *testing.T) {
 	click("Save")
 	wrote(`PATCH /v1/oauth2/wiki {"attrs":{"oauth2_allow_insecure_client_disable_pkce":["true"]}}`)
 
-	menu("Claim maps")
+	tab("Claim maps")
 	until("the claim map", func() bool { return s.Has("reader, writer") && s.Has("array") })
-	click("Close")
 
 	file := filepath.Join(t.TempDir(), "logo.png")
-	if err := os.WriteFile(file, []byte("png"), 0o600); err != nil {
+	if err := os.WriteFile(file, picture.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	menu("Set image")
-	until("the image field", func() bool { return s.Has("Browse...") })
+	tab("Image")
+	until("the fetched image", func() bool { return root.images["abc"].img != nil })
+	if s.Has("No image") || s.Has("Loading...") {
+		t.Fatalf("image not shown:\n%s", s.Dump())
+	}
+	click("Path or URL, or drop one here")
 	s.Type(file)
 	click("Upload")
 	wrote("POST /v1/oauth2/wiki/_image ")
+	until("the field to clear", func() bool { return s.Has("Path or URL, or drop one here") })
 
-	menu("Remove image")
 	click("Remove")
+	until("the question", func() bool { return s.Has("cannot be undone") || s.Has("It cannot be") })
+	if err := s.Invoke(ui.RoleButton, "Remove"); err != nil {
+		t.Fatal(err)
+	}
 	wrote("DELETE /v1/oauth2/wiki/_image")
 }

@@ -459,7 +459,7 @@ type button struct {
 	do    func()
 }
 
-// manager is a dialog listing values that can be added and removed: members,
+// manager is a view listing values that can be added and removed: members,
 // keys, tokens, URLs, scope maps.
 type manager struct {
 	r       *Root
@@ -530,19 +530,8 @@ func (m *manager) Draw(c *ui.Canvas, rect ui.Rect) {
 // Event implements ui.View.
 func (m *manager) Event(e ui.Event) bool { return m.table.Event(e) }
 
-// manage opens a manage dialog. add and remove usually end in r.run, which
-// makes the list reload.
-func (r *Root) manage(title, addName string, columns []ui.Column,
-	load func(ctx context.Context, c *kanidm.Client) ([]item, error),
-	add func(), remove func(key string)) {
-	cluster, _ := r.signedIn()
-	m := r.newManager(cluster, addName, columns, load, add, remove)
-	d := &ui.Dialog{Title: title, Body: m, BodySize: ui.Size{W: 640, H: 300}}
-	d.Right = []ui.DialogButton{{Label: "Close", Cancel: true}}
-	d.Open(r.app)
-}
-
-// newManager is the body of a manage dialog, which a tab can show too.
+// newManager is a list that a tab or a dialog shows. add and remove usually
+// end in r.run, which makes the list reload.
 func (r *Root) newManager(cluster, addName string, columns []ui.Column,
 	load func(ctx context.Context, c *kanidm.Client) ([]item, error),
 	add func(), remove func(key string)) *manager {

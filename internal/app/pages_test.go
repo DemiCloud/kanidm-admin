@@ -319,7 +319,12 @@ func TestPages(t *testing.T) {
 	click("wiki")
 	shot("clients")
 	click("Edit")
-	click("Scope maps")
+	click("Open")
+	wait("Display name")
+	shot("clientdetails")
+	if err := s.Invoke(ui.RoleTab, "Scope maps"); err != nil {
+		t.Fatal(err)
+	}
 	wait("openid, email")
 	shot("scopemaps")
 	click("Close")

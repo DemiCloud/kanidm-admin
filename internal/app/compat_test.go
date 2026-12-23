@@ -5,8 +5,11 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image"
+	"image/png"
 	"net/url"
 	"os"
 	"strings"
@@ -231,6 +234,21 @@ func TestCompatUndo(t *testing.T) {
 	}
 	undo("set claim map", c, claimed)
 	client(claimMapAttr)
+
+	// the image reads back as it was sent
+	var picture bytes.Buffer
+	if err := png.Encode(&picture, image.NewRGBA(image.Rect(0, 0, 4, 4))); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetImage(ctx, "notes", "logo.png", picture.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := c.Image(ctx, "notes"); err != nil || !bytes.Equal(got, picture.Bytes()) {
+		t.Fatalf("image: %d bytes, %v, want the %d sent", len(got), err, picture.Len())
+	}
+	if err := c.DeleteImage(ctx, "notes"); err != nil {
+		t.Fatal(err)
+	}
 
 	// deletes come back from the recycle bin
 	for _, d := range []struct{ kind, uuid, id string }{{kanidm.Person, carol, carol}, {kanidm.Group, crew, crew}, {kanidm.OAuth2, notes, "notes"}} {

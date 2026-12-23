@@ -42,6 +42,8 @@ type Root struct {
 	pages    []*listPage // by tab; nil for the overview
 	users    *listPage
 	groups   *listPage
+	clients  *listPage
+	images   map[string]clientPreview // by hash; UI goroutine only
 
 	mu     sync.Mutex
 	active string // cluster name, "" when disconnected

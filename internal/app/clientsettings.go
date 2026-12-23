@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"maps"
 	"mime"
 	"net/http"
 	"net/url"
@@ -59,30 +58,6 @@ func clientSettings(e kanidm.Entry) []clientSetting {
 		clientSetting{label: "Sign tokens with RS256", attr: "oauth2_jwt_legacy_crypto_enable"})
 }
 
-func (r *Root) editClientSettings(cluster string, e kanidm.Entry) {
-	name, uuid := e.Get("name"), e.Get("uuid")
-	settings := clientSettings(e)
-	var inputs []*input
-	for _, s := range settings {
-		inputs = append(inputs, toggle(s.label, s.on(e)))
-	}
-	r.form("Settings of "+name, "Save", func() string {
-		patch := kanidm.Attrs{}
-		for i, s := range settings {
-			if on := inputs[i].sw.On; on != s.on(e) {
-				patch[s.attr] = s.values(on)
-			}
-		}
-		if len(patch) == 0 {
-			return ""
-		}
-		r.record(cluster, "Change settings of "+name, attrsChange(kanidm.OAuth2, uuid, slices.Sorted(maps.Keys(patch)), func(ctx context.Context, c *kanidm.Client) error {
-			return c.Patch(ctx, kanidm.OAuth2, name, patch)
-		}), nil)
-		return ""
-	}, inputs...)
-}
-
 const claimMapAttr = "oauth2_rs_claim_map"
 
 // claimJoins names the ways of joining claim values, by the character the
@@ -128,10 +103,10 @@ func claimMapChange(uuid, rs, claim, group string, write call) reversible {
 	}, write)
 }
 
-func (r *Root) claimMaps(cluster string, e kanidm.Entry) {
+func (r *Root) claimMaps(cluster string, e kanidm.Entry) *manager {
 	name, uuid := e.Get("name"), e.Get("uuid")
 	columns := []ui.Column{{Title: "Claim", Width: 150}, {Title: "Group", Width: 220}, {Title: "Values", Width: 190}, {Title: "Join", Width: 60}}
-	r.manage("Claim maps of "+name, "Add Claim Map", columns,
+	return r.newManager(cluster, "Add Claim Map", columns,
 		func(ctx context.Context, c *kanidm.Client) ([]item, error) {
 			got, err := clientEntry(ctx, c, uuid)
 			var out []item
@@ -170,56 +145,6 @@ func (r *Root) claimMaps(cluster string, e kanidm.Entry) {
 				}), nil)
 			})
 		})
-}
-
-// setImage takes an image from a file or a web address: typed, browsed for
-// or dropped on the window. A terminal has no drop or, maybe, file dialog.
-func (r *Root) setImage(cluster string, e kanidm.Entry) {
-	name := e.Get("name")
-	src := text("Image", "", "Path or URL, or drop one here")
-	set := func(v string) {
-		src.set(v)
-		r.app.Invalidate()
-	}
-	src.browse = func() {
-		r.app.OpenFile(ui.FileDialog{
-			Title:   "Image of " + name,
-			Filters: []ui.FileFilter{{Name: "Images", Exts: []string{"png", "jpg", "jpeg", "gif", "webp", "svg"}}},
-		}, func(path string, err error) {
-			switch {
-			case err != nil:
-				r.app.Alert("Image", err.Error())
-			case path != "":
-				set(path)
-			}
-		})
-	}
-	f := &formView{inputs: []*input{src}, zone: &ui.DropZone{
-		Kinds: ui.DropFiles | ui.DropText,
-		Hint:  "Drop the image",
-		Drop: func(d ui.DragData) {
-			if len(d.Files) > 0 {
-				set(d.Files[0])
-				return
-			}
-			first, _, _ := strings.Cut(strings.TrimSpace(d.Text), "\n")
-			set(strings.TrimSpace(first))
-		},
-	}}
-	r.openForm("Image of "+name, "Upload", func() string {
-		from := src.val()
-		if from == "" {
-			return "Choose a file or give a URL."
-		}
-		r.run(cluster, "Upload image", true, func(ctx context.Context, c *kanidm.Client) error {
-			file, data, err := loadImage(ctx, from)
-			if err != nil {
-				return err
-			}
-			return c.SetImage(ctx, name, file, data)
-		}, func() { r.app.Toast("Image uploaded") })
-		return ""
-	}, f)
 }
 
 // imageExts gives a file name to an image whose address has none.
