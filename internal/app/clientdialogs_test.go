@@ -25,7 +25,7 @@ func TestClientDialogs(t *testing.T) {
 	answers := map[string]string{
 		"/status":    `true`,
 		"/v1/self":   `{"youare":{"attrs":{"uuid":["u0"],"spn":["admin@idm.example.com"]}}}`,
-		"/v1/oauth2": `[{"attrs":{"uuid":["c1"],"name":["wiki"],"class":["oauth2_resource_server_basic"],"image":["abc"],"displayname":["Team wiki"],"oauth2_rs_claim_map":["role:team@idm.example.com:;:\"reader,writer\""]}}]`,
+		"/v1/oauth2": `[{"attrs":{"uuid":["c1"],"name":["wiki"],"class":["oauth2_resource_server_basic"],"image":["abc"],"displayname":["Team wiki"],"oauth2_rs_scope_map":["staff@idm.example.com: {\"openid\", \"email\"}"],"oauth2_rs_claim_map":["role:team@idm.example.com:;:\"reader,writer\""]}}]`,
 	}
 	var picture bytes.Buffer
 	if err := png.Encode(&picture, image.NewRGBA(image.Rect(0, 0, 4, 4))); err != nil {
@@ -107,6 +107,7 @@ func TestClientDialogs(t *testing.T) {
 
 	// Scopes are chips: known ones and the application's own.
 	tab("Scope maps")
+	until("the scope chips", func() bool { return s.Has("openid") && s.Has("email") })
 	click("Add")
 	s.Frame()
 	s.Type("developers")

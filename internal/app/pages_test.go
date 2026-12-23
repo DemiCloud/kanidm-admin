@@ -330,7 +330,8 @@ func TestPages(t *testing.T) {
 	if err := s.Invoke(ui.RoleTab, "Scope maps"); err != nil {
 		t.Fatal(err)
 	}
-	wait("openid, email")
+	wait("openid") // each scope is its own chip
+	wait("email")
 	shot("scopemaps")
 	click("Close")
 
