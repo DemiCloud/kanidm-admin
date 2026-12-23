@@ -11,7 +11,7 @@ terminal for work over SSH.
 
 ![The user list.](docs/screenshots/users.png)
 
-![A service account's "Managed by" drop-down, filtering groups and accounts as you type.](docs/screenshots/managed-by.png)
+![A group's "Managed by" drop-down, filtering groups and accounts as you type.](docs/screenshots/managed-by.png)
 
 The screenshots show sample data.
 
