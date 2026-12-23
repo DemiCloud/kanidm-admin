@@ -119,7 +119,7 @@ func TestClientDialogs(t *testing.T) {
 	wrote(`POST /v1/oauth2/wiki/_scopemap/developers ["openid","admin"]`)
 
 	tab("Claim maps")
-	until("the claim map", func() bool { return s.Has("reader, writer") && s.Has("array") })
+	until("the claim map", func() bool { return s.Has("reader") && s.Has("writer") && s.Has("array") })
 
 	file := filepath.Join(t.TempDir(), "logo.png")
 	if err := os.WriteFile(file, picture.Bytes(), 0o600); err != nil {

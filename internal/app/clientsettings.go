@@ -129,7 +129,7 @@ func claimMapChange(uuid, claim, group string, write call) reversible {
 func (r *Root) claimMaps(cluster string, e kanidm.Entry) *manager {
 	name, uuid := e.Get("name"), e.Get("uuid")
 	columns := []ui.Column{{Title: "Claim", Width: 150}, {Title: "Group", Width: 220}, {Title: "Values", Width: 190}, {Title: "Join", Width: 60}}
-	return r.newManager(cluster, "Add Claim Map", columns,
+	m := r.newManager(cluster, "Add Claim Map", columns,
 		func(ctx context.Context, c *kanidm.Client) ([]item, error) {
 			got, err := clientEntry(ctx, c, uuid)
 			var out []item
@@ -168,6 +168,14 @@ func (r *Root) claimMaps(cluster string, e kanidm.Entry) *manager {
 				}), nil)
 			})
 		})
+	// Split on what joined the cell: a value may hold spaces.
+	m.table.Chips = func(row, col int) []string {
+		if col != 2 {
+			return nil
+		}
+		return strings.Split(m.items[row].cols[col], ", ")
+	}
+	return m
 }
 
 // imageExts gives a file name to an image whose address has none.
