@@ -67,6 +67,9 @@ func (d *accountDialog) title() string {
 	return "Service account " + d.entry.Get("name")
 }
 
+// personWidth fits the eight tabs a person with POSIX can have.
+const personWidth = 720
+
 func (r *Root) newAccountDialog(cluster string, e kanidm.Entry, all []kanidm.Entry) {
 	d := &accountDialog{r: r, cluster: cluster, entry: e, attrs: attributeRows(e)}
 	d.name = text("Name", e.Get("name"), "")
@@ -100,7 +103,7 @@ func (r *Root) newAccountDialog(cluster string, e kanidm.Entry, all []kanidm.Ent
 		d.tabs.Titles = slices.Insert(d.tabs.Titles, at, radiusTitle, sessionsTitle)
 		d.tabs.Pages = slices.Insert(d.tabs.Pages, at, ui.View(nil), nil)
 	}
-	d.d = &ui.Dialog{Title: d.title(), Body: d, BodySize: ui.Size{W: 680, H: 420}}
+	d.d = &ui.Dialog{Title: d.title(), Body: d, BodySize: ui.Size{W: personWidth, H: 420}}
 	d.unixButtons()
 	posixTab(&d.tabs, d.posix.sw.On, padded{d.unix})
 	d.show()
