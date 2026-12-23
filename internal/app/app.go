@@ -50,6 +50,7 @@ type Root struct {
 	client *kanidm.Client
 	who    string // signed-in account (spn)
 	write  bool   // session was authenticated for writes
+	warned string // token already reported as about to expire
 	ver    string // server version
 	cache  *tokenCache
 	gen    int // bumped after a change, so pages reload; UI goroutine only

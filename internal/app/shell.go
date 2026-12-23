@@ -31,6 +31,7 @@ func (r *Root) Start(a *ui.App) {
 	if cl, ok := r.cfg.DefaultCluster(); ok {
 		r.Connect(cl)
 	}
+	r.watchExpiry()
 }
 
 // page is the selected list page, or nil on the overview.
