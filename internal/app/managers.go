@@ -56,6 +56,20 @@ func (r *Root) withEntries(cluster string, then func([]kanidm.Entry)) {
 	}, func() { then(all) })
 }
 
+// withGroups loads the SPN of every group and then calls then.
+func (r *Root) withGroups(cluster string, then func([]string)) {
+	var all []kanidm.Entry
+	r.run(cluster, "Load groups", false, func(ctx context.Context, c *kanidm.Client) (err error) {
+		all, err = c.Groups(ctx)
+		return err
+	}, func() { then(namesOf(all, "spn")) })
+}
+
+// groupPick picks one of the groups, filtered by what is typed.
+func groupPick(groups []string) *input {
+	return pick("Group", "", "type to filter", groups)
+}
+
 // namesOf is the sorted attr of the entries, without those in not.
 func namesOf(entries []kanidm.Entry, attr string, not ...string) []string {
 	var out []string

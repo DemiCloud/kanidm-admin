@@ -153,16 +153,18 @@ func (r *Root) scopeMaps(cluster string, e kanidm.Entry, sup bool) *manager {
 			return out, err
 		},
 		func() {
-			group := text("Group", "", "developers").help("Members of this group get the scopes.")
-			scopes := scopesInput()
-			r.form("Set a scope map", "Save", func() string {
-				g, s := group.val(), scopes.multi.Values()
-				if g == "" || len(s) == 0 {
-					return "Group and scopes are required."
-				}
-				save(g, s)
-				return ""
-			}, group, scopes)
+			r.withGroups(cluster, func(groups []string) {
+				group := groupPick(groups).help("Members of this group get the scopes.")
+				scopes := scopesInput()
+				r.form("Set a scope map", "Save", func() string {
+					g, s := group.val(), scopes.multi.Values()
+					if g == "" || len(s) == 0 {
+						return "Group and scopes are required."
+					}
+					save(g, s)
+					return ""
+				}, group, scopes)
+			})
 		},
 		func(group string) {
 			r.app.ConfirmDanger("Remove scope map", "Remove the map for "+group+" from "+name+" on "+cluster+"?", "Remove", func() {

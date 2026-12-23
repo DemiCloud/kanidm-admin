@@ -141,24 +141,26 @@ func (r *Root) claimMaps(cluster string, e kanidm.Entry) *manager {
 			return out, err
 		},
 		func() {
-			claim := text("Claim", "", "role").help("The name of an extra field put in the application's tokens.")
-			group := text("Group", "", "developers").help("Members of this group get the claim.")
-			values := text("Values", "", "reader writer").help("What the claim holds for members of the group, separated by spaces or commas.")
-			join := choice("Join values as", "", []string{"array", "csv", "ssv"}).help("How several values are sent: a JSON array, or one string separated by commas (csv) or spaces (ssv).")
-			r.form("Set a claim map", "Save", func() string {
-				cl, g, v := claim.val(), group.val(), values.list()
-				if cl == "" || g == "" || len(v) == 0 {
-					return "Claim, group and values are required."
-				}
-				j := join.val()
-				r.record(cluster, "Set claim map", claimMapChange(uuid, cl, g, func(ctx context.Context, c *kanidm.Client) error {
-					if err := c.SetClaimMap(ctx, name, cl, g, v); err != nil || j == "" {
-						return err
+			r.withGroups(cluster, func(groups []string) {
+				claim := text("Claim", "", "role").help("The name of an extra field put in the application's tokens.")
+				group := groupPick(groups).help("Members of this group get the claim.")
+				values := text("Values", "", "reader writer").help("What the claim holds for members of the group, separated by spaces or commas.")
+				join := choice("Join values as", "", []string{"array", "csv", "ssv"}).help("How several values are sent: a JSON array, or one string separated by commas (csv) or spaces (ssv).")
+				r.form("Set a claim map", "Save", func() string {
+					cl, g, v := claim.val(), group.val(), values.list()
+					if cl == "" || g == "" || len(v) == 0 {
+						return "Claim, group and values are required."
 					}
-					return c.SetClaimJoin(ctx, name, cl, j)
-				}), nil)
-				return ""
-			}, claim, group, values, join)
+					j := join.val()
+					r.record(cluster, "Set claim map", claimMapChange(uuid, cl, g, func(ctx context.Context, c *kanidm.Client) error {
+						if err := c.SetClaimMap(ctx, name, cl, g, v); err != nil || j == "" {
+							return err
+						}
+						return c.SetClaimJoin(ctx, name, cl, j)
+					}), nil)
+					return ""
+				}, claim, group, values, join)
+			})
 		},
 		func(key string) {
 			claim, group, _ := strings.Cut(key, " ")

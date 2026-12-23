@@ -24,6 +24,7 @@ import (
 func TestClientDialogs(t *testing.T) {
 	answers := map[string]string{
 		"/status":    `true`,
+		"/v1/group":  `[{"attrs":{"uuid":["g1"],"name":["developers"],"spn":["developers@idm.example.com"]}},{"attrs":{"uuid":["g2"],"name":["staff"],"spn":["staff@idm.example.com"]}}]`,
 		"/v1/self":   `{"youare":{"attrs":{"uuid":["u0"],"spn":["admin@idm.example.com"]}}}`,
 		"/v1/oauth2": `[{"attrs":{"uuid":["c1"],"name":["wiki"],"class":["oauth2_resource_server_basic"],"image":["abc"],"displayname":["Team wiki"],"oauth2_rs_scope_map":["staff@idm.example.com: {\"openid\", \"email\"}"],"oauth2_rs_claim_map":["role:team@idm.example.com:;:\"reader,writer\""]}}]`,
 	}
@@ -109,14 +110,16 @@ func TestClientDialogs(t *testing.T) {
 	tab("Scope maps")
 	until("the scope chips", func() bool { return s.Has("openid") && s.Has("email") })
 	click("Add")
+	until("the group list", func() bool { return s.Has("type to filter") })
+	s.Type("devel")
+	click("developers@idm.example.com")
 	s.Frame()
-	s.Type("developers")
 	click("pick or type")
 	s.Type("openid admin") // the last one is left half typed
 	s.Click(150, 213)      // outside, which closes the list
 	s.Frame()
 	click("Save")
-	wrote(`POST /v1/oauth2/wiki/_scopemap/developers ["openid","admin"]`)
+	wrote(`POST /v1/oauth2/wiki/_scopemap/developers@idm.example.com ["openid","admin"]`)
 
 	// An existing map is edited in place: one write, with no removal.
 	until("the map again", func() bool { return s.Has("staff@idm.example.com") })
