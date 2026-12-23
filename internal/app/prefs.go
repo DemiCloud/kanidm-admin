@@ -57,6 +57,12 @@ func (r *Root) loadState() {
 	for i, p := range r.pages {
 		if p != nil {
 			p.table.SetLayout(r.prefs.Tables[r.tabs.Titles[i]])
+			// Layouts saved by 0.1.x hold the old, truncating POSIX width.
+			for j, c := range p.table.Columns {
+				if c.Title == "POSIX" && c.Width == 70 {
+					p.table.Columns[j].Width = posixWidth
+				}
+			}
 		}
 	}
 	for i, title := range r.tabs.Titles {

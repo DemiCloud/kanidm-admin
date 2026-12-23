@@ -22,7 +22,7 @@ func newGroupsPage(r *Root) *listPage {
 		{title: "SPN", width: 260, value: attr("spn")},
 		{title: "Email", width: 220, value: attr("mail"), edit: "mail", hidden: true},
 		{title: "Managed by", width: 220, value: attr("entry_managed_by"), edit: "entry_managed_by", hidden: true},
-		{title: "POSIX", width: 70, value: posixFlag, edit: "posix", hidden: true},
+		{title: "POSIX", width: posixWidth, value: posixFlag, edit: "posix", hidden: true},
 		{title: "GID number", width: 120, value: attr("gidnumber"), edit: "gidnumber", hidden: true},
 		{title: "UUID", width: 300, value: attr("uuid"), hidden: true},
 	})

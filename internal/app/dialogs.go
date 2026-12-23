@@ -102,7 +102,18 @@ func choice(label, value string, options []string) *input {
 	return &input{label: label, pick: &ui.Combo{Items: items, Selected: max(slices.Index(items, value), 0)}}
 }
 
+// suggest is a text field that offers options and filters them while typing;
+// any other text is accepted.
+func suggest(label, value, hint string, options []string) *input {
+	pick := &ui.Combo{Items: options, Selected: -1, Editable: true, Placeholder: hint}
+	pick.SetText(value)
+	return &input{label: label, pick: pick}
+}
+
 func (in *input) val() string {
+	if in.pick != nil && in.pick.Editable {
+		return strings.TrimSpace(in.pick.Text())
+	}
 	if in.pick == nil {
 		return strings.TrimSpace(in.field.Text)
 	}

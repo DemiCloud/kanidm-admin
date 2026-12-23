@@ -43,7 +43,7 @@ func newUsersPage(r *Root) *listPage {
 			return "Person"
 		}},
 		{title: "Display name", width: 220, value: attr("displayname"), edit: "displayname"},
-		{title: "POSIX", width: 70, value: posixFlag, edit: "posix"},
+		{title: "POSIX", width: posixWidth, value: posixFlag, edit: "posix"},
 		{title: "SPN", width: 280, value: attr("spn")},
 		{title: "Email", width: 220, value: attr("mail"), edit: "mail", hidden: true},
 		{title: "Legal name", width: 200, value: attr("legalname"), edit: "legalname", hidden: true},
@@ -200,6 +200,9 @@ func (r *Root) editAccount(cluster string, e kanidm.Entry) {
 		return ""
 	}, inputs...)
 }
+
+// posixWidth fits the POSIX column's title and sort arrow.
+const posixWidth = 90
 
 // isPosix reports whether an entry has POSIX settings.
 func isPosix(e kanidm.Entry) bool { return e.Get("gidnumber") != "" }
@@ -481,7 +484,7 @@ func (r *Root) posix(cluster string, e kanidm.Entry) {
 	inputs := []*input{gid}
 	var shell *input
 	if kind != kanidm.Group {
-		shell = text("Login shell", e.Get("loginshell"), "/bin/bash")
+		shell = suggest("Login shell", e.Get("loginshell"), "/bin/bash", shells)
 		inputs = append(inputs, shell)
 	}
 	r.form("POSIX settings of "+e.Get("name"), "Save", func() string {
