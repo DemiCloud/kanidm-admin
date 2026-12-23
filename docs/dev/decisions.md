@@ -20,13 +20,15 @@ DemiGlass is pre-1.0 and changes without notice; we develop both together. Pin a
 
 ## Token handling
 
-Tokens come from `--token-file` or the environment, never a flag (visible in `ps`). Interactive login (password, TOTP, passkey) happens in the app. Session tokens are held in memory unless the config sets `cache = true`: then read-only sessions are also kept in `state/tokens.json`, readable by the user only. Write-mode tokens are never written. An OS keyring would replace the file.\n\nServer URLs must be `https://`, both when the config loads and in the cluster editor: passwords and tokens go to them.
+Tokens come from `--token-file` or the environment, never a flag (visible in `ps`). Interactive login (password, TOTP, passkey) happens in the app. Session tokens are held in memory unless the config sets `cache = true`: then read-only sessions are also kept in `state/sessions.bin`, encrypted (see "Secrets at rest"). Write-mode tokens are never written.\n\nServer URLs must be `https://`, both when the config loads and in the cluster editor: passwords and tokens go to them.
 
-## Secrets at rest: OS keyring (decided, not built)
+## Secrets at rest: OS keyring
 
 Saved sessions, and an undo history if it outlives the app, are encrypted with a key held by the OS (DPAPI on Windows, Secret Service on Linux). Where there is no keyring, keep them in memory only; never write a key file beside the data. A local key file adds nothing over a user-only file. This does not protect against malware running as the same user.
 
+Sessions use `DemiBase/secret`. The plaintext `tokens.json` of 0.1.x is deleted at start, not migrated: signing in once is cheaper than a migration path. Two running instances that save at the same moment can lose one session, which costs a sign-in.
+
 ## State follows doszer
 
-Config is what the user writes; state is what the app records. State goes in `state/` beside a portable config, else `$XDG_STATE_HOME/kanidm-admin` on Linux, `%LOCALAPPDATA%\kanidm-admin` on Windows and the user config directory elsewhere: `window.json` (size, maximized, last tab, view options, columns) and `tokens.json`. Same layout and names as `doszer`.
+Config is what the user writes; state is what the app records. State goes in `state/` beside a portable config, else `$XDG_STATE_HOME/kanidm-admin` on Linux, `%LOCALAPPDATA%\kanidm-admin` on Windows and the user config directory elsewhere: `window.json` (size, maximized, last tab, view options, columns) and `sessions.bin`. Same layout and names as `doszer`.
 

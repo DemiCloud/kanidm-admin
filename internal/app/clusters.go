@@ -104,12 +104,15 @@ func (r *Root) saveConfig(next config.Config) error {
 // openCache sets r.cache according to the config. Caller holds r.mu, or no
 // other goroutine exists yet.
 func (r *Root) openCache() {
+	if r.cfg.StateDir != "" {
+		removePlainTokens(r.cfg.StateDir)
+	}
 	switch {
 	case !r.cfg.Cache:
 		r.cache = nil
 	case r.cache == nil:
 		if r.cfg.StateDir != "" {
-			r.cache = &tokenCache{path: filepath.Join(r.cfg.StateDir, "tokens.json")}
+			r.cache = newTokenCache(r.cfg.StateDir)
 		}
 	}
 }
