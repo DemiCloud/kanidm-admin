@@ -1,8 +1,11 @@
 package app
 
 import (
+	"github.com/DemiCloud/DemiBase/secret"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -49,6 +52,35 @@ func TestSignInPrompt(t *testing.T) {
 			}
 			if !s.Has(tt.want) || s.Has("Session expired") != (tt.want == "Session expired") {
 				t.Errorf("want %q:\n%s", tt.want, s.Dump())
+			}
+		})
+	}
+}
+
+func TestNoKeyringWarning(t *testing.T) {
+	for name, keyring := range map[string]error{"keyring": nil, "none": secret.ErrUnavailable} {
+		t.Run(name, func(t *testing.T) {
+			fakeKeyring(t, keyring)
+			cfg := &config.Config{Dir: t.TempDir(), StateDir: t.TempDir(), Cache: true}
+			root := New(nil, cfg)
+			win := ui.Config{Root: root}
+			root.Window(&win)
+			s := ui.NewSim(win, 1000, 700)
+			root.Start(s.App())
+			root.openCache()
+			root.cache.persists() // the keyring has opened
+			root.login(false, nil)
+			for range 50 {
+				s.Frame()
+				time.Sleep(2 * time.Millisecond)
+			}
+			if got := s.Has(noKeyring); got != (keyring != nil) {
+				t.Errorf("warning shown: %v\n%s", got, s.Dump())
+			}
+			if dir := os.Getenv("SIM_DIR"); dir != "" && keyring != nil {
+				if err := s.PNG(filepath.Join(dir, "nokeyring.png")); err != nil {
+					t.Fatal(err)
+				}
 			}
 		})
 	}

@@ -208,6 +208,12 @@ func TestPages(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+	// The fake server keeps no state, so there is nothing to undo: add one.
+	root.history = append(root.history, &change{cluster: "test", what: "Save alice"})
+	s.Key(ui.KeyZ, "ctrl")
+	wait(`Undo "Save alice" on test?`)
+	s.Key(ui.KeyEscape)
+	s.Frame()
 	click("No") // the POSIX cell is a drop-down, and enabling asks first
 	s.Key(ui.KeyF2)
 	s.Frame()
@@ -231,7 +237,7 @@ func TestPages(t *testing.T) {
 	click("alice")
 	click("Edit")
 	click("Access...")
-	wait("through ops")
+	wait("via ops")
 	shot("access")
 	click("Close")
 

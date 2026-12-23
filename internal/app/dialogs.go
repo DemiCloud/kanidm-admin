@@ -123,7 +123,8 @@ func splitList(s string) []string {
 type formView struct {
 	inputs  []*input
 	note    string
-	first   int // input that gets focus
+	warning string // muted, under the note
+	first   int    // input that gets focus
 	focused bool
 }
 
@@ -158,6 +159,10 @@ func (f *formView) Draw(c *ui.Canvas, r ui.Rect) {
 	}
 	for _, line := range c.Wrap(f.note, r.W, 14) {
 		c.Text(line, r.X, y, 14, false, th.Text)
+		y += c.RowHeight()
+	}
+	for _, line := range c.Wrap(f.warning, r.W, 12) {
+		c.Text(line, r.X, y, 12, false, th.Muted)
 		y += c.RowHeight()
 	}
 }

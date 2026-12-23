@@ -139,7 +139,24 @@ func (r *Root) signIn(title, note string, privileged bool, done func()) {
 		{Label: "OK", Default: true, Keep: true, Do: submit},
 	}
 	d.Open(r.app)
+	r.mu.Lock()
+	cache := r.cache
+	r.mu.Unlock()
+	if cache != nil && !privileged { // a write session is never kept
+		go func() {
+			if cache.persists() {
+				return
+			}
+			r.app.Post(func() {
+				form.warning = noKeyring
+				d.BodySize.H += 40
+			})
+		}()
+	}
 }
+
+// noKeyring warns that "Keep me signed in" cannot be honoured.
+const noKeyring = "No keyring: you stay signed in only until the app closes."
 
 // setToken switches the active client to token. Only a read-only token is
 // cached; a write-mode one stays in memory.

@@ -261,8 +261,8 @@ func TestCompatAccess(t *testing.T) {
 	}
 	for name, want := range map[string][2]string{
 		"inner":             {"direct", "Yes"},
-		"outer":             {"through inner", "Yes"},
-		"idm_people_admins": {"through outer", "Yes"},
+		"outer":             {"via inner", "Yes"},
+		"idm_people_admins": {"via outer", "Yes"},
 		"idm_all_persons":   {"direct", ""},
 	} {
 		if got[name] != want {

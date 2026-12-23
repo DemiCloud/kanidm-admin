@@ -26,9 +26,9 @@ func TestAccessRows(t *testing.T) {
 		"memberof":       {"everyone@x", "inner@x", "outer@x", "idm_high_privilege@x"},
 	})
 	want := [][3]string{
-		{"idm_high_privilege", "through outer", "Yes"},
+		{"idm_high_privilege", "via outer", "Yes"},
 		{"inner", "direct", "Yes"},
-		{"outer", "through inner", "Yes"},
+		{"outer", "via inner", "Yes"},
 		{"everyone", "automatic", ""},
 	}
 	if got := accessRows(alice, groups); !slices.Equal(got, want) {

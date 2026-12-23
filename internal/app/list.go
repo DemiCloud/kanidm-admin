@@ -236,6 +236,9 @@ func attributeRows(e kanidm.Entry) [][2]string {
 	var rows [][2]string
 	for _, n := range names {
 		for _, v := range e.Attrs[n] {
+			if n == "unix_password" {
+				v = "hidden" // the server names the credential's type: say what radius_secret does
+			}
 			rows = append(rows, [2]string{n, v})
 		}
 	}

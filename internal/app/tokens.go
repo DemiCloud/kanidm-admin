@@ -42,7 +42,7 @@ func newTokenCache(dir string) *tokenCache {
 	store := sync.OnceValue(func() secretStore {
 		s, err := open(filepath.Join(dir, sessionsFile))
 		if err != nil {
-			return &memStore{m: map[string][]byte{}}
+			return &memStore{m: map[string][]byte{}, volatile: true}
 		}
 		return s
 	})
@@ -52,6 +52,12 @@ func newTokenCache(dir string) *tokenCache {
 
 // removePlainTokens deletes the unencrypted file of earlier versions.
 func removePlainTokens(dir string) { _ = os.Remove(filepath.Join(dir, plainFile)) }
+
+// persists reports whether tokens outlive the app. It waits for the keyring.
+func (t *tokenCache) persists() bool {
+	m, ok := t.store().(*memStore)
+	return !ok || !m.volatile
+}
 
 // Get returns the cached token for cluster, or "". A file that cannot be read
 // only means signing in again.
@@ -73,8 +79,9 @@ func (t *tokenCache) Put(cluster, token string) error {
 
 // memStore stands in for the file where there is no keyring.
 type memStore struct {
-	mu sync.Mutex
-	m  map[string][]byte
+	mu       sync.Mutex
+	m        map[string][]byte
+	volatile bool // forgotten when the app closes
 }
 
 func (s *memStore) Get(key string) ([]byte, bool, error) {

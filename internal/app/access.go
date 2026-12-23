@@ -58,7 +58,7 @@ func accessRows(account kanidm.Entry, groups []kanidm.Entry) [][3]string {
 			slices.Sort(through)
 			how = "automatic"
 			if len(through) > 0 {
-				how = "through " + strings.Join(through, ", ")
+				how = "via " + strings.Join(through, ", ")
 			}
 		}
 		flag := privilegedFlag(g)
