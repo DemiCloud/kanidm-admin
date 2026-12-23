@@ -1,6 +1,8 @@
 package app
 
 import (
+	"net"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -22,6 +24,19 @@ func hostsOf(cl config.Cluster) []string {
 	return out
 }
 
+// shortName is a node's host name up to the first dot; an address stays whole.
+func shortName(node string) string {
+	u, err := url.Parse(config.NodeURL(node))
+	if err != nil || net.ParseIP(u.Hostname()) != nil {
+		return hostOf(node)
+	}
+	name, _, _ := strings.Cut(u.Hostname(), ".")
+	if port := u.Port(); port != "" {
+		name += ":" + port
+	}
+	return name
+}
+
 // editClusters lists the configured clusters, to add, edit and remove them.
 func (r *Root) editClusters() {
 	columns := []ui.Column{{Title: "Name", Width: 130}, {Title: "URL", Width: 230}, {Title: "Nodes", Width: 260}, {Title: "At start", Width: 70}}
@@ -32,7 +47,11 @@ func (r *Root) editClusters() {
 			if r.cfg.Default == cl.Name {
 				start = "yes"
 			}
-			out = append(out, item{cl.Name, []string{cl.Name, cl.URL, strings.Join(hostsOf(cl), " "), start}})
+			var names []string
+			for _, node := range cl.Nodes {
+				names = append(names, shortName(node))
+			}
+			out = append(out, item{cl.Name, []string{cl.Name, cl.URL, strings.Join(names, " "), start}})
 		}
 		return out
 	}, func() { r.editCluster("") }, r.removeCluster)
@@ -61,9 +80,6 @@ func (r *Root) editCluster(name string) {
 	nodes := tags("Nodes", "optional host names", nil).help("The individual replica servers behind the URL.")
 	nodes.multi.SetValues(hostsOf(old))
 	ca := text("CA file", old.CA, "optional PEM, for a private CA")
-	user := text("Sign in as", r.cfg.User, "optional, all clusters")
-	def := toggle("Connect at start", existing && r.cfg.Default == old.Name).help("Open this server when Kanidm Admin starts.")
-	keep := toggle("Keep me signed in", r.cfg.Cache).help("Store the session on this computer, so starting again asks for no password until it expires. Applies to all clusters.")
 	r.form(title, "Save", func() string {
 		cl := config.Cluster{Name: n.val(), URL: strings.TrimRight(u.val(), "/"), Nodes: nodes.multi.Values(), CA: ca.val()}
 		if cl.Name == "" || !config.IsHTTPS(cl.URL) {
@@ -88,13 +104,9 @@ func (r *Root) editCluster(name string) {
 		} else {
 			next.Clusters = append(next.Clusters, cl)
 		}
-		switch {
-		case def.sw.On:
+		if existing && next.Default == old.Name {
 			next.Default = cl.Name
-		case next.Default == old.Name:
-			next.Default = ""
 		}
-		next.User, next.Cache = user.val(), keep.sw.On
 		if err := r.saveConfig(next); err != nil {
 			return err.Error()
 		}
@@ -106,7 +118,7 @@ func (r *Root) editCluster(name string) {
 			r.Connect(cl)
 		}
 		return ""
-	}, n, u, nodes, ca, user, def, keep)
+	}, n, u, nodes, ca)
 }
 
 func (r *Root) removeCluster(name string) {

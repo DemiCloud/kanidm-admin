@@ -50,7 +50,7 @@ make windows    # build/kanidm-admin.exe
 ## Quick start
 
 1. Run `kanidm-admin`, or `kanidm-admin --tui` for the terminal interface.
-2. Choose **File > Edit clusters… > Add Cluster** and enter a name and the server URL, such as
+2. Choose **Settings > Edit clusters… > Add Cluster** and enter a name and the server URL, such as
    `https://idm.example.com`.
 3. Sign in with your username, password and, if enabled, one-time code.
 

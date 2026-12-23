@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -115,10 +116,65 @@ func TestEditClusters(t *testing.T) {
 	}
 	s.Type("one.example.com two.example.com ")
 	button("Save")
-	wait("the node chips", func() bool { return s.Has("one.example.com") && s.Has("two.example.com") })
+	wait("the node chips", func() bool { return s.Has("one") && s.Has("two") })
 	want := []string{"https://one.example.com", "https://two.example.com"}
 	if got := root.cfg.Clusters[0].Nodes; !slices.Equal(got, want) {
 		t.Errorf("nodes %q, want %q", got, want)
+	}
+}
+
+func TestShortName(t *testing.T) {
+	for _, c := range []struct{ node, want string }{
+		{"https://one.example.com", "one"},
+		{"https://one.example.com:8443", "one:8443"},
+		{"one", "one"},
+		{"https://192.0.2.7:8443", "192.0.2.7:8443"},
+		{"https://[2001:db8::7]", "[2001:db8::7]"},
+	} {
+		if got := shortName(c.node); got != c.want {
+			t.Errorf("shortName(%q) = %q, want %q", c.node, got, c.want)
+		}
+	}
+}
+
+// Settings saves what is chosen and shows the theme at once.
+func TestSettings(t *testing.T) {
+	root, s, wait := signedInSim(t, "", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("[]")) })
+	click := func(text string) {
+		t.Helper()
+		s.Frame()
+		if err := s.ClickText(text); err != nil {
+			t.Fatalf("%v:\n%s", err, s.Dump())
+		}
+		s.Frame()
+	}
+	for _, c := range []struct{ from, to, key string }{
+		{"System (default)", "High Contrast", "high-contrast"},
+		{"High Contrast", "Light", "light"},
+		{"Light", "System (default)", ""},
+	} {
+		root.settings()
+		s.Frame()
+		if !s.Has(c.from) {
+			t.Errorf("the theme box does not show %q", c.from)
+		}
+		// The first arrow is the theme box's; ClickText takes the last.
+		texts := s.Texts()
+		arrow := texts[slices.IndexFunc(texts, func(t ui.Seen) bool { return t.Text == "▼" })].Rect
+		s.Click(arrow.X+arrow.W/2, arrow.Y+arrow.H/2)
+		click(c.to)
+		click("Save")
+		wait("the theme", func() bool { return root.cfg.GUI.Theme == c.key })
+		if got := root.app.Following(); got != (c.key == "") {
+			t.Errorf("%s: following the OS is %v", c.to, got)
+		}
+		if got := root.app.HighContrast(); c.key != "" && got != (c.key == "high-contrast") {
+			t.Errorf("%s: high contrast is %v", c.to, got)
+		}
+		saved, err := os.ReadFile(root.cfg.Path)
+		if err != nil || strings.Contains(string(saved), "[gui]") != (c.key != "") {
+			t.Errorf("%s: saved %v:\n%s", c.to, err, saved)
+		}
 	}
 }
 

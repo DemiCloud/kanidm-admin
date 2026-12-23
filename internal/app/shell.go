@@ -30,6 +30,7 @@ func (r *Root) Start(a *ui.App) {
 		r.tabs.Pages = append(r.tabs.Pages, p)
 	}
 	r.loadState()
+	r.applyTheme()
 	if cl, ok := r.cfg.DefaultCluster(); ok {
 		r.Connect(cl)
 	}
@@ -100,6 +101,10 @@ func (r *Root) menus() []ui.Menu {
 		{Label: "&File", Items: r.fileMenu()},
 		{Label: "&Edit", Items: r.editMenu()},
 		{Label: "&View", Items: r.viewMenu()},
+		{Label: "&Settings", Items: []ui.MenuItem{
+			{Label: "Edit &clusters…", Do: r.editClusters},
+			{Label: "&Settings…", Do: r.settings},
+		}},
 		{Label: "&Help", Items: []ui.MenuItem{
 			{Label: "Connection &status", Do: r.status},
 			{Separator: true},
@@ -128,8 +133,6 @@ func (r *Root) fileMenu() []ui.MenuItem {
 	return []ui.MenuItem{
 		{Label: "&Connect", Sub: conn},
 		{Label: "&Disconnect", Disabled: active == "", Do: r.Disconnect},
-		{Separator: true},
-		{Label: "&Edit clusters…", Do: r.editClusters},
 		{Separator: true},
 		{Label: "Sign &in", Disabled: client != nil || st != ready, Do: func() { r.login(false, nil) }},
 		{Label: "Sign &out", Disabled: client == nil, Do: r.signOut},

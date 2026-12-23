@@ -27,11 +27,17 @@ type Cluster struct {
 	CA    string   `toml:"ca,omitempty"` // PEM bundle; relative to the config dir
 }
 
+// GUI is the [gui] table, named as DemiGlass apps name it.
+type GUI struct {
+	Theme string `toml:"theme,omitempty"` // "dark", "light", "high-contrast"; else the OS's
+}
+
 // Config is the parsed file.
 type Config struct {
 	Default  string    `toml:"default,omitempty"` // cluster to auto-connect to
 	User     string    `toml:"user,omitempty"`    // account to sign in as
 	Cache    bool      `toml:"cache,omitempty"`   // keep the session token
+	GUI      GUI       `toml:"gui,omitempty"`
 	Clusters []Cluster `toml:"cluster"`
 
 	Dir      string `toml:"-"` // directory holding the file (and the token cache)
