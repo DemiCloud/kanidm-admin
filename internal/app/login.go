@@ -98,11 +98,11 @@ func authenticate(ctx context.Context, c *kanidm.Client, user, pass, code string
 // login opens the sign-in dialog. privileged asks for a write session.
 // done runs on the UI goroutine after a successful sign-in.
 func (r *Root) login(privileged bool, done func()) {
-	title := "Sign in"
+	title, note := "Sign in", ""
 	if privileged {
-		title = "Enter write mode"
+		title, note = "Enter write mode", "Signed in. Enter credentials again to allow changes."
 	}
-	r.signIn(title, "", privileged, done)
+	r.signIn(title, note, privileged, done)
 }
 
 // expired is login for a session the server no longer accepts.
