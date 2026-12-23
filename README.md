@@ -1,36 +1,66 @@
 # kanidm-admin
 
-Admin client for [KanIDM](https://github.com/kanidm/kanidm) in a native window or a terminal. Go, no cgo, built on [DemiGlass](https://github.com/DemiCloud/DemiGlass).
+A desktop and terminal administration client for
+[Kanidm](https://github.com/kanidm/kanidm), written in Go. It manages users,
+groups and OAuth2 clients on one or more servers through the Kanidm REST API.
 
-![Overview: entry counts, accounts about to expire, the server and the session](docs/screenshots/overview.png)
+One program provides both interfaces: a native window, and the same layout in a
+terminal for work over SSH.
 
-![Users: people and service accounts in one searchable table](docs/screenshots/users.png)
+![The overview of a server: its state, what it holds and accounts about to expire.](docs/screenshots/overview.png)
 
-![Groups: choosing a manager from a drop-down that filters as you type](docs/screenshots/managed-by.png)
+![The user list.](docs/screenshots/users.png)
 
-The pictures show made-up data from a dummy server; `make screenshots` redraws them.
+![A service account's "Managed by" drop-down, filtering groups and accounts as you type.](docs/screenshots/managed-by.png)
 
-## Build
+The screenshots show sample data.
 
-    make build        # -> build/kanidm-admin
-    make windows      # -> build/kanidm-admin.exe
-    make test
+## Features
 
-The binary includes both backends. It opens a window; `--tui` (or `DEMIGLASS_BACKEND=tui`, or no display) runs it in the terminal.
+- **Overview** of each server: node reachability, TLS certificate, object
+  counts, and accounts that have expired or expire within 30 days.
+- **Users and service accounts**: profile, validity period, group membership,
+  POSIX settings, SSH keys, API tokens, and credential reset links with a QR code.
+- **Groups**: list or tree view, members, POSIX settings and account policy.
+- **OAuth2 clients**: confidential and public clients, redirect URLs, scope
+  maps and client secrets.
+- **Recycle bin**: restore deleted entries.
+- **Editing in place**, with search filters, selectable columns and undo.
+- **Several servers** in one configuration, switched from the File menu.
+- **Read-only by default**: write access is requested only when a change needs it.
 
-## Run
+## Install
 
-    build/kanidm-admin [-c FILE] [--tui]
+Download a binary for Linux or Windows (amd64) from the
+[releases page](https://github.com/DemiCloud/kanidm-admin/releases). Each release
+includes SHA-256 checksums and a CycloneDX SBOM for every binary.
 
-Add clusters with File > Add cluster, or see the wiki for the config file. `--token-file FILE` (or `KANIDM_TOKEN_FILE`) uses an API token instead of signing in; `--insecure` skips certificate verification (development only).
+```sh
+sha256sum --check --ignore-missing checksums.txt
+chmod +x kanidm-admin_linux_amd64
+```
 
-Requires Go 1.26+. Prebuilt Linux and Windows binaries, each with a CycloneDX SBOM, are on the [releases page](https://github.com/DemiCloud/kanidm-admin/releases).
+To build from source, with Go 1.26 or later:
+
+```sh
+make build      # build/kanidm-admin
+make windows    # build/kanidm-admin.exe
+```
+
+## Quick start
+
+1. Run `kanidm-admin`, or `kanidm-admin --tui` for the terminal interface.
+2. Choose **File > Add cluster** and enter a name and the server URL, such as
+   `https://idm.example.com`.
+3. Sign in with your username, password and, if enabled, one-time code.
+
+Passkey sign-in is not supported.
+
+## Documentation
+
+- [User guide](https://github.com/DemiCloud/kanidm-admin/wiki)
+- [Developer notes](docs/dev)
 
 ## License
 
-[MIT](LICENSE)
-
-## Links
-
-- Wiki: https://github.com/DemiCloud/kanidm-admin/wiki
-- Developer notes: [docs/dev](docs/dev)
+MIT. See [LICENSE](LICENSE).
