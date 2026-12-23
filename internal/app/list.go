@@ -23,6 +23,16 @@ func (r *Root) signedIn() (string, *kanidm.Client) {
 	return r.active, r.client
 }
 
+// offerManagers keeps who can manage for the table's drop-down, unless the
+// session has changed meanwhile.
+func (r *Root) offerManagers(c *kanidm.Client, names []string) {
+	r.app.Post(func() {
+		if _, now := r.signedIn(); now == c {
+			r.managers = names
+		}
+	})
+}
+
 // column is a table column and how to read it from an entry.
 type column struct {
 	title  string
@@ -92,7 +102,12 @@ func newListPage(r *Root, columns []column) *listPage {
 	p.table.OnEdit = func(row, col int, text string) {
 		p.r.saveCell(p.cluster, p.rows[row], columns[col].edit, text)
 	}
-	p.table.Choices = func(_, col int) ([]string, bool) { return choices(columns[col].edit) }
+	p.table.Choices = func(_, col int) ([]string, bool) {
+		if columns[col].edit == managedBy && len(r.managers) > 0 {
+			return append([]string{unset}, r.managers...), false
+		}
+		return choices(columns[col].edit)
+	}
 	p.table.SortBy(0, false)
 	p.search = ui.Field{Placeholder: "Search", OnChange: func() { p.table.SetFilter(p.search.Text) }}
 	return p

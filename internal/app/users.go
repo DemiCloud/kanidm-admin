@@ -64,7 +64,7 @@ func newUsersPage(r *Root) *listPage {
 			return nil, err
 		}
 		accounts := append(persons, services...)
-		resolveManagers(ctx, accounts, c.Groups)
+		r.offerManagers(c, resolveManagers(ctx, accounts, c.Groups))
 		return accounts, nil
 	}
 	p.keep = func(e kanidm.Entry) bool {
@@ -95,8 +95,18 @@ func (r *Root) newPerson(cluster string) {
 }
 
 func (r *Root) newServiceAccount(cluster string) {
+	r.withEntries(cluster, func(all []kanidm.Entry) { r.newServiceForm(cluster, all) })
+}
+
+func (r *Root) newServiceForm(cluster string, all []kanidm.Entry) {
 	name, display := text("Name", "", "backup"), text("Display name", "", "Backup job")
-	manager := text("Managed by", "idm_admins", "group or account")
+	admins := ""
+	for _, spn := range namesOf(all, "spn") {
+		if short(spn) == "idm_admins" {
+			admins = spn
+		}
+	}
+	manager := managerPick(admins, "group or account", all)
 	r.form("New service account", "Create", func() string {
 		n, d, m := name.val(), display.val(), manager.val()
 		if n == "" || d == "" || m == "" {
@@ -150,6 +160,14 @@ func changed(e kanidm.Entry, fields map[string]*input) kanidm.Attrs {
 }
 
 func (r *Root) editAccount(cluster string, e kanidm.Entry) {
+	if e.Get(kindAttr) == kanidm.Person { // nothing to pick: persons manage themselves
+		r.editAccountForm(cluster, e, nil)
+		return
+	}
+	r.withEntries(cluster, func(all []kanidm.Entry) { r.editAccountForm(cluster, e, all) })
+}
+
+func (r *Root) editAccountForm(cluster string, e kanidm.Entry, all []kanidm.Entry) {
 	labels := [][2]string{{"name", "Name"}, {"displayname", "Display name"}, {"mail", "Email (first)"}}
 	if e.Get(kindAttr) == kanidm.Person {
 		labels = append(labels, [2]string{"legalname", "Legal name"})
@@ -161,6 +179,9 @@ func (r *Root) editAccount(cluster string, e kanidm.Entry) {
 	var inputs []*input
 	for _, f := range labels {
 		in := text(f[1], e.Get(f[0]), "")
+		if f[0] == managedBy {
+			in = managerPick(e.Get(f[0]), "", all)
+		}
 		byName[f[0]], inputs = in, append(inputs, in)
 	}
 	var unix *input // offered while the account has no POSIX settings
@@ -256,6 +277,9 @@ func inPlace(e kanidm.Entry, name string) bool {
 func (r *Root) saveCell(cluster string, e kanidm.Entry, name, v string) {
 	kind, id := e.Get(kindAttr), e.Get("uuid")
 	v = strings.TrimSpace(v)
+	if name == managedBy && v == unset {
+		v = ""
+	}
 	what := "Save " + e.Get("name")
 	if kind == kanidm.OAuth2 {
 		id = e.Get("name") // this API addresses clients by name
@@ -418,17 +442,30 @@ func (r *Root) editValidity(cluster string, e kanidm.Entry) {
 }
 
 func (r *Root) addToGroup(cluster string, e kanidm.Entry) {
-	group := text("Group", "", "name")
-	r.form("Add "+e.Get("name")+" to a group", "Add", func() string {
-		g := group.val()
-		if g == "" {
-			return "Enter a group name."
+	var all []kanidm.Entry
+	r.run(cluster, "Load groups", false, func(ctx context.Context, c *kanidm.Client) (err error) {
+		all, err = c.Groups(ctx)
+		return err
+	}, func() {
+		var names []string
+		for _, g := range all {
+			if !slices.Contains(e.Attrs["directmemberof"], g.Get("spn")) {
+				names = append(names, g.Get("name"))
+			}
 		}
-		r.record(cluster, "Add to "+g, attrsChange(kanidm.Group, g, []string{"member"}, func(ctx context.Context, c *kanidm.Client) error {
-			return c.AddAttr(ctx, kanidm.Group, g, "member", e.Get("uuid"))
-		}), nil)
-		return ""
-	}, group)
+		slices.Sort(names)
+		group := pick("Group", "", "type to filter", names)
+		r.form("Add "+e.Get("name")+" to a group", "Add", func() string {
+			g := group.val()
+			if g == "" {
+				return "Choose a group."
+			}
+			r.record(cluster, "Add to "+g, attrsChange(kanidm.Group, g, []string{"member"}, func(ctx context.Context, c *kanidm.Client) error {
+				return c.AddAttr(ctx, kanidm.Group, g, "member", e.Get("uuid"))
+			}), nil)
+			return ""
+		}, group)
+	})
 }
 
 func (r *Root) sshKeys(cluster string, e kanidm.Entry) {

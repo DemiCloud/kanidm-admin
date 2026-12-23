@@ -110,6 +110,16 @@ func suggest(label, value, hint string, options []string) *input {
 	return &input{label: label, pick: pick}
 }
 
+// pick is a drop-down that filters while typing and takes only one of options;
+// a value not among them is kept as one.
+func pick(label, value, hint string, options []string) *input {
+	items := slices.Clone(options)
+	if value != "" && !slices.Contains(items, value) {
+		items = append(items, value)
+	}
+	return &input{label: label, pick: &ui.Combo{Items: items, Selected: slices.Index(items, value), Filter: true, Placeholder: hint}}
+}
+
 func (in *input) val() string {
 	if in.pick != nil && in.pick.Editable {
 		return strings.TrimSpace(in.pick.Text())
@@ -117,7 +127,7 @@ func (in *input) val() string {
 	if in.pick == nil {
 		return strings.TrimSpace(in.field.Text)
 	}
-	if in.pick.Selected <= 0 {
+	if in.pick.Selected < 0 || in.pick.Items[in.pick.Selected] == unset {
 		return ""
 	}
 	return in.pick.Items[in.pick.Selected]

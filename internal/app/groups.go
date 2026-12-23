@@ -29,7 +29,7 @@ func newGroupsPage(r *Root) *listPage {
 	p.load = func(ctx context.Context, c *kanidm.Client) ([]kanidm.Entry, error) {
 		groups, err := loadKind(ctx, kanidm.Group, c.Groups)
 		if err == nil {
-			resolveManagers(ctx, groups, c.Persons, c.ServiceAccounts)
+			r.offerManagers(c, resolveManagers(ctx, groups, c.Persons, c.ServiceAccounts))
 		}
 		return groups, err
 	}
@@ -55,8 +55,12 @@ func newGroupsPage(r *Root) *listPage {
 }
 
 func (r *Root) newGroup(cluster string) {
+	r.withEntries(cluster, func(all []kanidm.Entry) { r.newGroupForm(cluster, all) })
+}
+
+func (r *Root) newGroupForm(cluster string, all []kanidm.Entry) {
 	name := text("Name", "", "developers")
-	manager := text("Managed by", "", "empty: server default")
+	manager := managerPick("", "unset: server default", all)
 	r.form("New group", "Create", func() string {
 		n := name.val()
 		if n == "" {
@@ -75,10 +79,14 @@ func (r *Root) newGroup(cluster string) {
 
 // editGroup changes attributes one by one: groups have no PATCH.
 func (r *Root) editGroup(cluster string, e kanidm.Entry) {
+	r.withEntries(cluster, func(all []kanidm.Entry) { r.editGroupForm(cluster, e, all) })
+}
+
+func (r *Root) editGroupForm(cluster string, e kanidm.Entry, all []kanidm.Entry) {
 	name := text("Name", e.Get("name"), "")
 	desc := text("Description", e.Get("description"), "")
 	mail := text("Email (first)", e.Get("mail"), "")
-	manager := text("Managed by", e.Get("entry_managed_by"), "")
+	manager := managerPick(e.Get("entry_managed_by"), "", all)
 	r.form("Edit "+e.Get("name"), "Save", func() string {
 		if name.val() == "" {
 			return "Name cannot be empty."
@@ -105,19 +113,7 @@ func (r *Root) members(cluster string, e kanidm.Entry) {
 			}
 			return out, err
 		},
-		func() {
-			who := text("Members", "", "names, separated by spaces")
-			r.form("Add members to "+name, "Add", func() string {
-				list := who.list()
-				if len(list) == 0 {
-					return "Enter at least one name."
-				}
-				r.record(cluster, "Add members", attrsChange(kanidm.Group, id, []string{"member"}, func(ctx context.Context, c *kanidm.Client) error {
-					return c.AddAttr(ctx, kanidm.Group, id, "member", list...)
-				}), nil)
-				return ""
-			}, who)
-		},
+		func() { r.addMember(cluster, e) },
 		func(member string) {
 			r.app.ConfirmDanger("Remove member", "Remove "+member+" from "+name+" on "+cluster+"?", "Remove", func() {
 				r.record(cluster, "Remove member", attrsChange(kanidm.Group, id, []string{"member"}, func(ctx context.Context, c *kanidm.Client) error {
@@ -125,6 +121,34 @@ func (r *Root) members(cluster string, e kanidm.Entry) {
 				}), nil)
 			})
 		})
+}
+
+// addMember picks one group or account that is not a member yet.
+func (r *Root) addMember(cluster string, e kanidm.Entry) {
+	id, name := e.Get("uuid"), e.Get("name")
+	r.withEntries(cluster, func(all []kanidm.Entry) {
+		have := []string{name}
+		var members []string
+		r.run(cluster, "Load members", false, func(ctx context.Context, c *kanidm.Client) (err error) {
+			members, err = c.Attr(ctx, kanidm.Group, id, "member")
+			return err
+		}, func() {
+			for _, m := range members {
+				have = append(have, short(m))
+			}
+			who := pick("Member", "", "type to filter", namesOf(all, "name", have...))
+			r.form("Add a member to "+name, "Add", func() string {
+				m := who.val()
+				if m == "" {
+					return "Choose a member."
+				}
+				r.record(cluster, "Add member", attrsChange(kanidm.Group, id, []string{"member"}, func(ctx context.Context, c *kanidm.Client) error {
+					return c.AddAttr(ctx, kanidm.Group, id, "member", m)
+				}), nil)
+				return ""
+			}, who)
+		})
+	})
 }
 
 // policy lists the account policy attributes a group can carry.

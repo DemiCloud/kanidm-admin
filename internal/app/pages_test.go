@@ -33,12 +33,18 @@ func TestPages(t *testing.T) {
 		"/v1/recycle_bin":                          `[{"attrs":{"uuid":["d1"],"name":["carol"],"class":["person"]}}]`,
 	}
 	var mu sync.Mutex
-	var created, patched string
+	var created, patched, added string
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/group" {
 			b, _ := io.ReadAll(r.Body)
 			mu.Lock()
 			created = string(b)
+			mu.Unlock()
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/group/g1/_attr/member" {
+			b, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			added = string(b)
 			mu.Unlock()
 		}
 		if r.Method == http.MethodPatch && r.URL.Path == "/v1/person/p1" {
@@ -127,6 +133,30 @@ func TestPages(t *testing.T) {
 	wait("Members of developers")
 	wait("alice@idm.example.com")
 	shot("members")
+	click("Add...")
+	wait("Add a member to developers")
+	click("type to filter")
+	s.Type("idm")
+	wait("idm_admins")
+	shot("memberpick")
+	s.Key(ui.KeyReturn)
+	s.Frame()
+	click("Add")
+	for end := time.Now().Add(5 * time.Second); ; s.Frame() {
+		mu.Lock()
+		got := added
+		mu.Unlock()
+		if got != "" {
+			if want := `["idm_admins"]`; got != want {
+				t.Errorf("added %s, want %s", got, want)
+			}
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("member never added:\n%s", s.Dump())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	click("Close")
 	click("Edit")
 	click("Account policy...")
@@ -145,6 +175,7 @@ func TestPages(t *testing.T) {
 	click("Edit")
 	click("New")
 	click("Group...")
+	wait("unset: server default") // opens once the names are loaded
 	shot("newgroup")
 	s.Type("testers")
 	click("Create")

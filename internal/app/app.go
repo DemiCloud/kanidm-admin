@@ -36,6 +36,7 @@ type Root struct {
 	Version  string // shown in About
 	Insecure bool   // certificates are not verified; a warning stays on screen
 	overview *overview
+	managers []string    // SPNs "Managed by" offers in a table cell
 	pages    []*listPage // by tab; nil for the overview
 	users    *listPage
 	groups   *listPage
