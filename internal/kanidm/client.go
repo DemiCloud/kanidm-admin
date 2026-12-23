@@ -118,6 +118,19 @@ func (c *Client) doH(ctx context.Context, method, path string, hdr map[string]st
 	return resp.Header, json.Unmarshal(data, out)
 }
 
+// Origin is the web origin of the deployment, which WebAuthn signs over.
+func (c *Client) Origin() string {
+	u, err := url.Parse(c.urls[0])
+	if err != nil {
+		return ""
+	}
+	host := u.Host
+	if u.Scheme == "https" {
+		host = strings.TrimSuffix(host, ":443")
+	}
+	return u.Scheme + "://" + host
+}
+
 // Token returns the bearer token in use.
 func (c *Client) Token() string { return c.token }
 

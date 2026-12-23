@@ -100,6 +100,28 @@ func compatPost(t *testing.T, path string, in, out any) {
 	}
 }
 
+// compatCredentials opens the credential update session that a reset link
+// does. update returns the registration step the server is waiting on.
+func compatCredentials(t *testing.T, ctx context.Context, admin *kanidm.Client, user string) (update func(any) map[string]json.RawMessage, commit func()) {
+	t.Helper()
+	intent, err := admin.ResetIntent(ctx, user, 600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var session []json.RawMessage
+	compatPost(t, "/v1/credential/_exchange_intent", intent.Token, &session)
+	update = func(req any) map[string]json.RawMessage {
+		var st struct {
+			MFAReg json.RawMessage `json:"mfaregstate"`
+		}
+		compatPost(t, "/v1/credential/_update", []any{req, session[0]}, &st)
+		var reg map[string]json.RawMessage
+		_ = json.Unmarshal(st.MFAReg, &reg) // "None" when nothing is pending
+		return reg
+	}
+	return update, func() { compatPost(t, "/v1/credential/_commit", session[0], nil) }
+}
+
 // TestCompatSignIn signs in the ways the app offers, as a person who has a
 // password, TOTP and backup codes.
 func TestCompatSignIn(t *testing.T) {
@@ -110,23 +132,7 @@ func TestCompatSignIn(t *testing.T) {
 	if err := admin.Create(ctx, kanidm.Person, kanidm.Attrs{"name": {user}, "displayname": {"Judy"}}); err != nil {
 		t.Fatal(err)
 	}
-	intent, err := admin.ResetIntent(ctx, user, 600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// The credential update session that a reset link opens.
-	var session []json.RawMessage
-	compatPost(t, "/v1/credential/_exchange_intent", intent.Token, &session)
-	update := func(req any) map[string]json.RawMessage {
-		var st struct {
-			MFAReg json.RawMessage `json:"mfaregstate"`
-		}
-		compatPost(t, "/v1/credential/_update", []any{req, session[0]}, &st)
-		var reg map[string]json.RawMessage
-		_ = json.Unmarshal(st.MFAReg, &reg) // "None" when nothing is pending
-		return reg
-	}
+	update, commit := compatCredentials(t, ctx, admin, user)
 	update(map[string]any{"password": pass})
 	var secret totpSecret
 	if err := json.Unmarshal(update("totpgenerate")["TotpCheck"], &secret); err != nil {
@@ -137,7 +143,7 @@ func TestCompatSignIn(t *testing.T) {
 	if err := json.Unmarshal(update("backupcodegenerate")["BackupCodes"], &codes); err != nil {
 		t.Fatal(err)
 	}
-	compatPost(t, "/v1/credential/_commit", session[0], nil)
+	commit()
 
 	totp := func() string { return fmt.Sprintf("%06d", secret.code(time.Now())) }
 	anon := admin.WithToken("")
@@ -157,7 +163,7 @@ func TestCompatSignIn(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tok, err := authenticate(ctx, anon, user, pass, tt.code(), tt.privileged)
+			tok, err := authenticate(ctx, anon, user, pass, tt.code(), tt.privileged, nil)
 			if (err == nil) != tt.ok {
 				t.Fatalf("ok = %v, want %v: %v", err == nil, tt.ok, err)
 			}

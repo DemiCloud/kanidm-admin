@@ -23,6 +23,10 @@ type AuthState struct {
 	Token    string   // set on success
 	Denied   string   // set when denied
 	Finished bool     // true on success
+
+	// Challenges has the WebAuthn request options sent with an allowed
+	// "passkey".
+	Challenges map[string]json.RawMessage
 }
 
 type authResp struct {
@@ -52,6 +56,23 @@ func names(raw json.RawMessage) []string {
 	return out
 }
 
+// challenges picks the object items of a list apart: [{"passkey": x}] gives x
+// under "passkey".
+func challenges(raw json.RawMessage) map[string]json.RawMessage {
+	var items []json.RawMessage
+	_ = json.Unmarshal(raw, &items)
+	out := map[string]json.RawMessage{}
+	for _, it := range items {
+		var m map[string]json.RawMessage
+		if json.Unmarshal(it, &m) == nil {
+			for k, v := range m {
+				out[k] = v
+			}
+		}
+	}
+	return out
+}
+
 func parseState(r authResp) (AuthState, error) {
 	var st AuthState
 	switch {
@@ -59,6 +80,7 @@ func parseState(r authResp) (AuthState, error) {
 		st.Choose = names(r.State["choose"])
 	case r.State["continue"] != nil:
 		st.Allowed = names(r.State["continue"])
+		st.Challenges = challenges(r.State["continue"])
 	case r.State["success"] != nil:
 		if err := json.Unmarshal(r.State["success"], &st.Token); err != nil {
 			return st, err
@@ -106,8 +128,8 @@ func (a *Auth) Begin(ctx context.Context, mech string) (AuthState, error) {
 	return a.step(ctx, map[string]any{"begin": mech})
 }
 
-// Cred sends a credential. kind is "password", "totp" (value is a number) or
-// "backupcode".
+// Cred sends a credential. kind is "password", "totp" (value is a number),
+// "backupcode" or "passkey" (a PublicKeyCredential).
 func (a *Auth) Cred(ctx context.Context, kind string, value any) (AuthState, error) {
 	return a.step(ctx, map[string]any{"cred": map[string]any{kind: value}})
 }

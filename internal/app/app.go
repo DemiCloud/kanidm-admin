@@ -33,8 +33,9 @@ type Root struct {
 	title   ui.TitleBar
 	tabs    ui.Tabs
 
-	Version  string // shown in About
-	Insecure bool   // certificates are not verified; a warning stays on screen
+	Version  string   // shown in About
+	Insecure bool     // certificates are not verified; a warning stays on screen
+	assert   asserter // passkeys and security keys; nil where unsupported
 	overview *overview
 	managers []string    // SPNs "Managed by" offers in a table cell
 	pages    []*listPage // by tab; nil for the overview

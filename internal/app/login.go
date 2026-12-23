@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -12,9 +13,15 @@ import (
 	"github.com/DemiCloud/kanidm-admin/internal/kanidm"
 )
 
+// asserter signs a WebAuthn request (the server's options) with a passkey or
+// security key and returns the PublicKeyCredential. Nil where the platform
+// offers none.
+type asserter func(ctx context.Context, origin string, options []byte) ([]byte, error)
+
 // authenticate runs the auth state machine for user. code is the optional
 // one-time code: all digits is a TOTP code, anything else a backup code.
-func authenticate(ctx context.Context, c *kanidm.Client, user, pass, code string, privileged bool) (string, error) {
+// With assert, an account with a passkey signs in when the password is empty.
+func authenticate(ctx context.Context, c *kanidm.Client, user, pass, code string, privileged bool, assert asserter) (string, error) {
 	a, st, err := c.StartAuth(ctx, user, privileged)
 	if err != nil {
 		return "", err
@@ -31,12 +38,16 @@ func authenticate(ctx context.Context, c *kanidm.Client, user, pass, code string
 	n, notTOTP := strconv.Atoi(code)
 	mech := ""
 	switch {
+	case assert != nil && pass == "" && has(st.Choose, "passkey"):
+		mech = "passkey"
 	case code != "" && notTOTP != nil && has(st.Choose, "passwordbackupcode"):
 		mech = "passwordbackupcode"
 	case code != "" && has(st.Choose, "passwordmfa"):
 		mech = "passwordmfa"
 	case has(st.Choose, "password"):
 		mech = "password"
+	case assert != nil && has(st.Choose, "passkey"):
+		mech = "passkey"
 	case has(st.Choose, "passwordmfa"):
 		return "", errors.New("this account needs a one-time code")
 	default:
@@ -58,6 +69,12 @@ func authenticate(ctx context.Context, c *kanidm.Client, user, pass, code string
 			st, err = a.Cred(ctx, "backupcode", code)
 		case has(st.Allowed, "password"):
 			st, err = a.Cred(ctx, "password", pass)
+		case assert != nil && has(st.Allowed, "passkey"):
+			signed, e := assert(ctx, c.Origin(), st.Challenges["passkey"])
+			if e != nil {
+				return "", e
+			}
+			st, err = a.Cred(ctx, "passkey", json.RawMessage(signed))
 		default:
 			return "", fmt.Errorf("unsupported credential: %s", strings.Join(st.Allowed, ", "))
 		}
@@ -99,6 +116,10 @@ func (r *Root) signIn(title, note string, privileged bool, done func()) {
 	name, secret := text("Username", user0, "username"), secretText("Password")
 	otp := text("One-time code", "", "only if enabled")
 	user, pass, code := &name.field, &secret.field, &otp.field
+	assert := r.assert
+	if assert != nil && note == "" {
+		note = "Leave the password empty to use a passkey."
+	}
 	form := &formView{inputs: []*input{name, secret, otp}, note: note}
 	if user.Text != "" {
 		form.first = 1
@@ -119,9 +140,9 @@ func (r *Root) signIn(title, note string, privileged bool, done func()) {
 		busy, form.note = true, "Signing in..."
 		u, p, c := strings.TrimSpace(user.Text), pass.Text, code.Text
 		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute) // time to touch a key
 			defer cancel()
-			tok, err := authenticate(ctx, client, u, p, c, privileged)
+			tok, err := authenticate(ctx, client, u, p, c, privileged, assert)
 			r.app.Post(func() {
 				busy = false
 				if err != nil {

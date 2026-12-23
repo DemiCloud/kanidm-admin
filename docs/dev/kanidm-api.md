@@ -20,6 +20,7 @@ A person or group entry lists every group it is in under `memberof`, inherited o
 - States: `choose` (mechanisms), `continue` (allowed challenges), `denied`, `success` (the bearer token). Mechanisms: `anonymous`, `password`, `passwordbackupcode`, `passwordmfa` (TOTP), `passwordsecuritykey`, `passkey`, `oauth2trust`.
 - Use the token as `Authorization: Bearer <token>`. `GET /v1/auth/valid` checks it; `POST /v1/logout` ends it.
 - A user token is a compact JWS. Its payload has `expiry` (unix seconds, omitted if none) and `purpose`: `"readonly"` or `{"readwrite":{"expiry":N}}`. Only a non-null `N` in the future means write access; `"expiry":null` is a session that may re-authenticate to write. The app reads it for display and to decide whether a 403 should offer write mode (`session.go`).
+- With `passkey`, `continue` carries `{"passkey": RequestChallengeResponse}` and the answer is `{"cred":{"passkey": PublicKeyCredential}}`; the signed origin must be the server's configured `origin`. On 1.12.4 security keys enrol as passkeys (`passkeyinit`/`passkeyfinish`); there is no `securitykeyinit`.
 - With `passwordbackupcode` the server asks for `backupcode` first; each code works once.
 - Service accounts use an API token (`/v1/service_account/{id}/_api_token`): read-only unless generated with read-write.
 
