@@ -169,4 +169,47 @@ func TestScreenshots(t *testing.T) {
 	s.Key(ui.KeyF2)
 	s.Type("er")
 	shot("managed-by")
+
+	// The same pages in a terminal, as a fresh app so no state carries over.
+	cfg.StateDir = t.TempDir() // forget the last tab and columns
+	root = New(root.connect, cfg)
+	win = ui.Config{Root: root}
+	root.Window(&win)
+	c := ui.NewCellSim(win, 120, 26)
+	root.Start(c.App())
+
+	find := func(text string) (col, row int) {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); ; c.Frame() {
+			if col, row, ok := c.Find(text); ok {
+				return col, row
+			}
+			if time.Now().After(end) {
+				t.Fatalf("never saw %q:\n%s", text, c.Grid())
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	snap := func(name string) {
+		t.Helper()
+		for range 20 {
+			time.Sleep(10 * time.Millisecond)
+			c.Frame()
+		}
+		if err := c.PNG(filepath.Join(dir, name+".png")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	find("Signed in")
+	find("Account expiry")
+	snap("tui-overview")
+
+	c.Click(find("Users"))
+	find("svc-radius")
+	snap("tui-users")
+
+	c.Click(find("Groups"))
+	find("wiki_editors")
+	snap("tui-groups")
 }

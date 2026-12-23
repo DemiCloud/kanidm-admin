@@ -13,6 +13,14 @@ terminal for work over SSH.
 
 ![A group's "Managed by" drop-down, filtering groups and accounts as you type.](docs/screenshots/managed-by.png)
 
+In a terminal:
+
+![The overview in a terminal.](docs/screenshots/tui-overview.png)
+
+![The user list in a terminal.](docs/screenshots/tui-users.png)
+
+![The group list in a terminal.](docs/screenshots/tui-groups.png)
+
 The screenshots show sample data.
 
 ## Features
