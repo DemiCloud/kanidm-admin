@@ -105,6 +105,18 @@ func TestClientDialogs(t *testing.T) {
 	click("Save")
 	wrote(`PATCH /v1/oauth2/wiki {"attrs":{"oauth2_allow_insecure_client_disable_pkce":["true"]}}`)
 
+	// Scopes are chips: known ones and the application's own.
+	tab("Scope maps")
+	click("Add")
+	s.Frame()
+	s.Type("developers")
+	click("pick or type")
+	s.Type("openid admin") // the last one is left half typed
+	s.Click(150, 213)      // outside, which closes the list
+	s.Frame()
+	click("Save")
+	wrote(`POST /v1/oauth2/wiki/_scopemap/developers ["openid","admin"]`)
+
 	tab("Claim maps")
 	until("the claim map", func() bool { return s.Has("reader, writer") && s.Has("array") })
 

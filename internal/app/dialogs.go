@@ -206,6 +206,12 @@ func (in *input) set(v string) {
 	}
 }
 
+// tags is several values as chips: suggestions to pick from, and any other
+// text the user types.
+func tags(label, hint string, suggestions []string) *input {
+	return &input{label: label, multi: &ui.MultiCombo{Items: suggestions, Placeholder: hint, AllowCustom: true, CustomSep: " ,"}}
+}
+
 // list splits a field on spaces and commas.
 func (in *input) list() []string { return splitList(in.field.Text) }
 

@@ -117,6 +117,10 @@ func (r *Root) redirects(cluster string, e kanidm.Entry) *manager {
 		})
 }
 
+// knownScopes are the scopes KanIDM itself gives a meaning to. An application
+// may define any others.
+var knownScopes = []string{"openid", "profile", "email", "groups", "groups_name", "groups_spn", "groups_uuid", "ssh_publickeys"}
+
 // parseScopeMap splits `group@domain: {"a", "b"}` into group and scopes.
 func parseScopeMap(v string) (group, scopes string) {
 	group, rest, _ := strings.Cut(v, ": ")
@@ -141,9 +145,9 @@ func (r *Root) scopeMaps(cluster string, e kanidm.Entry, sup bool) *manager {
 		},
 		func() {
 			group := text("Group", "", "developers").help("Members of this group get the scopes.")
-			scopes := text("Scopes", "openid profile email", "").help("What the application may ask for. OpenID Connect needs openid; profile, email and groups add those details; other names are the application's own.")
+			scopes := tags("Scopes", "pick or type", knownScopes).help("What the application may ask for. OpenID Connect needs openid; profile, email and groups add those details; other names are the application's own.")
 			r.form("Set a scope map", "Save", func() string {
-				g, s := group.val(), scopes.list()
+				g, s := group.val(), scopes.multi.Values()
 				if g == "" || len(s) == 0 {
 					return "Group and scopes are required."
 				}

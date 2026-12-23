@@ -206,11 +206,11 @@ func (r *Root) viewMenu() []ui.MenuItem {
 
 // sbom shows what the running program is built from.
 func (r *Root) sbom() {
-	var b strings.Builder
-	for _, c := range bom.List(bom.Component{Name: "Kanidm Admin", Version: r.Version}) {
-		fmt.Fprintf(&b, "%s %s\n", c.Name, c.Version)
+	var parts []ui.Component
+	for _, c := range bom.List(bom.Component{Name: "Kanidm Admin", Version: r.Version, URL: "https://github.com/DemiCloud/kanidm-admin"}) {
+		parts = append(parts, ui.Component{Name: c.Name, Version: c.Version, URL: c.URL, Missing: c.Missing})
 	}
-	r.app.Alert("Software bill of materials", strings.TrimSpace(b.String()))
+	r.app.BillOfMaterials(parts)
 }
 
 func (r *Root) about() {
