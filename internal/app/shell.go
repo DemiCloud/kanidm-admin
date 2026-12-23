@@ -128,12 +128,14 @@ func (r *Root) fileMenu() []ui.MenuItem {
 	_, client := r.signedIn()
 	return []ui.MenuItem{
 		{Label: "&Connect", Sub: conn},
-		{Label: "Sign &out", Disabled: client == nil, Do: r.signOut},
 		{Label: "&Disconnect", Disabled: active == "", Do: r.Disconnect},
 		{Separator: true},
 		{Label: "&Add cluster", Do: func() { r.editCluster("") }},
 		{Label: "&Edit cluster", Disabled: !known, Do: func() { r.editCluster(active) }},
 		{Label: "&Remove cluster", Disabled: !known, Do: func() { r.removeCluster(active) }},
+		{Separator: true},
+		{Label: "Sign &in", Disabled: client != nil || st != ready, Do: func() { r.login(false, nil) }},
+		{Label: "Sign &out", Disabled: client == nil, Do: r.signOut},
 		{Separator: true},
 		{Label: "&Quit", Do: r.app.Quit},
 	}
