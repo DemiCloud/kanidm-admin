@@ -33,7 +33,7 @@ func TestPages(t *testing.T) {
 		"/v1/recycle_bin":                          `[{"attrs":{"uuid":["d1"],"name":["carol"],"class":["person"]}}]`,
 	}
 	var mu sync.Mutex
-	var created, patched, added string
+	var created, patched, added, described string
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/group" {
 			b, _ := io.ReadAll(r.Body)
@@ -51,6 +51,12 @@ func TestPages(t *testing.T) {
 			b, _ := io.ReadAll(r.Body)
 			mu.Lock()
 			patched = string(b)
+			mu.Unlock()
+		}
+		if r.URL.Path == "/v1/group/g1/_attr/description" && r.Method != http.MethodGet {
+			b, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			described = string(b)
 			mu.Unlock()
 		}
 		w.Write([]byte(answers[r.URL.Path]))
@@ -129,8 +135,28 @@ func TestPages(t *testing.T) {
 	click("developers")
 	shot("groups")
 	click("Edit")
-	click("Members...")
-	wait("Members of developers")
+	click("Open...")
+	wait("Group developers")
+	shot("groupdetails")
+	s.Key(ui.KeyTab)
+	s.Type("builds things")
+	click("Save") // stays open
+	for end := time.Now().Add(5 * time.Second); ; s.Frame() {
+		mu.Lock()
+		got := described
+		mu.Unlock()
+		if got != "" {
+			if want := `["builds things"]`; got != want {
+				t.Errorf("description %s, want %s", got, want)
+			}
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("description never saved:\n%s", s.Dump())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	s.Key(ui.KeyTab, "ctrl")
 	wait("alice@idm.example.com")
 	shot("members")
 	click("Add...")
@@ -157,16 +183,18 @@ func TestPages(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	click("Close")
-	click("Edit")
-	click("Account policy...")
+	s.Key(ui.KeyTab, "ctrl")
+	s.Frame()
 	shot("policy")
 	click("(unset)")
 	wait("attested_passkey")
 	shot("policydrop")
 	s.Key(ui.KeyEscape)
 	s.Frame()
-	click("Cancel")
+	s.Key(ui.KeyTab, "ctrl")
+	wait("Attribute")
+	shot("attributes")
+	click("Close")
 	click("View")
 	click("Group tree")
 	wait("developers")

@@ -133,6 +133,23 @@ func (in *input) val() string {
 	return in.pick.Items[in.pick.Selected]
 }
 
+// set replaces what the row holds.
+func (in *input) set(v string) {
+	switch {
+	case in.pick == nil:
+		in.field.Set(v)
+	case in.pick.Editable:
+		in.pick.SetText(v)
+	default:
+		if v == "" {
+			v = unset // not among a picker's items: nothing is selected
+		} else if !slices.Contains(in.pick.Items, v) {
+			in.pick.Items = append(in.pick.Items, v)
+		}
+		in.pick.Selected = slices.Index(in.pick.Items, v)
+	}
+}
+
 // list splits a field on spaces and commas.
 func (in *input) list() []string { return splitList(in.field.Text) }
 
@@ -410,6 +427,16 @@ func (r *Root) manage(title string, columns []ui.Column,
 	load func(ctx context.Context, c *kanidm.Client) ([]item, error),
 	add func(), remove func(key string)) {
 	cluster, _ := r.signedIn()
+	m := r.newManager(cluster, columns, load, add, remove)
+	d := &ui.Dialog{Title: title, Body: m, BodySize: ui.Size{W: 640, H: 300}}
+	d.Right = []ui.DialogButton{{Label: "Close", Cancel: true}}
+	d.Open(r.app)
+}
+
+// newManager is the body of a manage dialog, which a tab can show too.
+func (r *Root) newManager(cluster string, columns []ui.Column,
+	load func(ctx context.Context, c *kanidm.Client) ([]item, error),
+	add func(), remove func(key string)) *manager {
 	m := &manager{r: r, cluster: cluster, load: load, add: add, remove: remove}
 	m.table = ui.Table{
 		Columns: columns,
@@ -417,8 +444,6 @@ func (r *Root) manage(title string, columns []ui.Column,
 		Cell:    func(row, col int) string { return m.items[row].cols[col] },
 		Key:     func(row int) string { return m.items[row].key },
 	}
-	d := &ui.Dialog{Title: title, Body: m, BodySize: ui.Size{W: 640, H: 300}}
-	d.Right = []ui.DialogButton{{Label: "Close", Cancel: true}}
-	d.Open(r.app)
 	m.refresh()
+	return m
 }

@@ -41,15 +41,12 @@ func newGroupsPage(r *Root) *listPage {
 			return ui.MenuItem{Label: label, Do: func() { fn(cluster, e) }}
 		}
 		return []ui.MenuItem{
-			do("Members...", r.members),
-			do("Edit...", r.editGroup),
-			do("POSIX...", r.posix),
-			do("Account policy...", r.accountPolicy),
+			do("Open...", r.openGroup),
 			{Separator: true},
 			do("Delete...", r.deleteEntry),
 		}
 	}
-	p.open = r.members
+	p.open, p.opens = r.openGroup, true
 	p.tree = newTree(p)
 	return p
 }
@@ -77,34 +74,10 @@ func (r *Root) newGroupForm(cluster string, all []kanidm.Entry) {
 	}, name, manager)
 }
 
-// editGroup changes attributes one by one: groups have no PATCH.
-func (r *Root) editGroup(cluster string, e kanidm.Entry) {
-	r.withEntries(cluster, func(all []kanidm.Entry) { r.editGroupForm(cluster, e, all) })
-}
-
-func (r *Root) editGroupForm(cluster string, e kanidm.Entry, all []kanidm.Entry) {
-	name := text("Name", e.Get("name"), "")
-	desc := text("Description", e.Get("description"), "")
-	mail := text("Email (first)", e.Get("mail"), "")
-	manager := managerPick(e.Get("entry_managed_by"), "", all)
-	r.form("Edit "+e.Get("name"), "Save", func() string {
-		if name.val() == "" {
-			return "Name cannot be empty."
-		}
-		want := map[string]string{
-			"description": desc.val(), "mail": mail.val(),
-			"entry_managed_by": manager.val(), "name": name.val(),
-		}
-		r.record(cluster, "Save "+e.Get("name"), attrsChange(kanidm.Group, e.Get("uuid"), slices.Sorted(maps.Keys(want)), func(ctx context.Context, c *kanidm.Client) error {
-			return setAttrs(ctx, c, e, want)
-		}), nil)
-		return ""
-	}, name, desc, mail, manager)
-}
-
-func (r *Root) members(cluster string, e kanidm.Entry) {
+// memberList is the members of a group, to add to and remove from.
+func (r *Root) memberList(cluster string, e kanidm.Entry) *manager {
 	id, name := e.Get("uuid"), e.Get("name")
-	r.manage("Members of "+name, []ui.Column{{Title: "Member", Width: 600}},
+	return r.newManager(cluster, []ui.Column{{Title: "Member", Width: 580}},
 		func(ctx context.Context, c *kanidm.Client) ([]item, error) {
 			members, err := c.Attr(ctx, kanidm.Group, id, "member")
 			var out []item
@@ -162,37 +135,28 @@ var policy = []struct {
 	{"credential_type_minimum", "Minimum credential", "", []string{"any", "mfa", "passkey", "attested_passkey"}},
 }
 
-func (r *Root) accountPolicy(cluster string, e kanidm.Entry) {
-	id := e.Get("uuid")
-	inputs := make([]*input, len(policy))
-	for i, a := range policy {
-		if a.options != nil {
-			inputs[i] = choice(a.label, e.Get(a.attr), a.options)
-			continue
-		}
-		inputs[i] = text(a.label, e.Get(a.attr), a.hint+", empty: unset")
+func (r *Root) savePolicy(cluster string, e kanidm.Entry, want map[string]string) {
+	id, set := e.Get("uuid"), false
+	for n, v := range want {
+		set = set || v != e.Get(n)
 	}
-	r.form("Account policy of "+e.Get("name"), "Save", func() string {
-		want, any := map[string]string{}, false
-		for i, a := range policy {
-			want[a.attr] = inputs[i].val()
-			any = any || want[a.attr] != ""
+	if !set {
+		r.app.Toast("Nothing to save")
+		return
+	}
+	enable := !slices.Contains(e.Attrs["class"], "account_policy")
+	r.record(cluster, "Set account policy", attrsChange(kanidm.Group, id, slices.Sorted(maps.Keys(want)), func(ctx context.Context, c *kanidm.Client) error {
+		if enable {
+			if err := c.AddAttr(ctx, kanidm.Group, id, "class", "account_policy"); err != nil {
+				return err
+			}
 		}
-		enable := any && !slices.Contains(e.Attrs["class"], "account_policy")
-		r.record(cluster, "Set account policy", attrsChange(kanidm.Group, id, slices.Sorted(maps.Keys(want)), func(ctx context.Context, c *kanidm.Client) error {
-			if enable {
-				if err := c.AddAttr(ctx, kanidm.Group, id, "class", "account_policy"); err != nil {
-					return err
-				}
-			}
-			err := setAttrs(ctx, c, e, want)
-			if err != nil && enable {
-				return fmt.Errorf("account policy was enabled\n%w", err)
-			}
-			return err
-		}), nil)
-		return ""
-	}, inputs...)
+		err := setAttrs(ctx, c, e, want)
+		if err != nil && enable {
+			return fmt.Errorf("account policy was enabled\n%w", err)
+		}
+		return err
+	}), nil)
 }
 
 // tree shows which groups contain which. A member of several groups appears

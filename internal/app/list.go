@@ -65,6 +65,7 @@ type listPage struct {
 	load    func(ctx context.Context, c *kanidm.Client) ([]kanidm.Entry, error)
 	actions func(cluster string, e kanidm.Entry) []ui.MenuItem
 	open    func(cluster string, e kanidm.Entry) // activating a tree node
+	opens   bool                                 // an Open action replaces Details
 	muted   ui.RGBA                              // the colour of read-only cells
 	create  func(cluster string) []ui.MenuItem   // nil: nothing can be created here
 	keep    func(e kanidm.Entry) bool            // nil: every entry is shown
@@ -122,9 +123,15 @@ func (p *listPage) newItems() []ui.MenuItem {
 
 // entryMenu is what can be done with one entry.
 func (p *listPage) entryMenu(cluster string, e kanidm.Entry) []ui.MenuItem {
-	items := []ui.MenuItem{{Label: "Details...", Do: func() { p.details(e) }}}
+	var items []ui.MenuItem
+	if !p.opens {
+		items = []ui.MenuItem{{Label: "Details...", Do: func() { p.details(e) }}}
+	}
 	if p.actions != nil && p.client != nil {
-		items = append(append(items, ui.MenuItem{Separator: true}), p.actions(cluster, e)...)
+		if len(items) > 0 {
+			items = append(items, ui.MenuItem{Separator: true})
+		}
+		items = append(items, p.actions(cluster, e)...)
 	}
 	return items
 }
