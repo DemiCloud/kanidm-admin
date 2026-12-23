@@ -28,13 +28,16 @@ The screenshots show sample data.
 - **Overview** of each server: node reachability, TLS certificate, object
   counts, and accounts that have expired or expire within 30 days.
 - **Users and service accounts**: profile, validity period, group membership,
-  POSIX settings, SSH keys, API tokens, and credential reset links with a QR code.
+  POSIX settings, SSH keys, API tokens, RADIUS secrets, login sessions, and
+  credential reset links with a QR code.
 - **Groups**: list or tree view, members, POSIX settings and account policy.
-- **OAuth2 clients**: confidential and public clients, redirect URLs, scope
-  maps and client secrets.
+- **OAuth2 clients**: confidential and public clients, redirect URLs, scope and
+  claim maps, images and client secrets.
+- **Sync accounts**, the password badlist and the denied names list.
 - **Recycle bin**: restore deleted entries.
 - **Editing in place**, with search filters, selectable columns and undo.
-- **Several servers** in one configuration, switched from the File menu.
+- **Several servers** in one configuration, switched from **File > Connect**.
+- **Themes**: follows the desktop, or dark, light or high contrast.
 - **Read-only by default**: write access is requested only when a change needs it.
 
 ## Install
