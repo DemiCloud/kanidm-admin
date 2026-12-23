@@ -257,29 +257,6 @@ func lineHeight(c *ui.Canvas) int32 { return c.Rows(22, 1) }
 // textHeight is the dialog body height for n such lines.
 func textHeight(n int) int32 { return int32(22*n + 8) }
 
-// boxHeight is the body height that fits s in a textView.
-func boxHeight(s string) int32 { return textHeight(min(strings.Count(s, "\n")+1, 16)) + 12 }
-
-// textView draws a read-only, scrollable, copyable text.
-type textView struct{ area *ui.TextArea }
-
-func newTextView(s string) textView {
-	a := ui.NewTextArea(s)
-	a.ReadOnly, a.NoLineNumbers = true, true
-	return textView{a}
-}
-
-func (t textView) Draw(c *ui.Canvas, r ui.Rect) { c.TextArea(t.area, r, c.Focused(t.area)) }
-func (textView) Event(ui.Event) bool            { return false }
-
-// listing shows a long read-only text, which can be scrolled and copied.
-func (r *Root) listing(title, msg string) {
-	msg = wrap(msg, 60)
-	d := &ui.Dialog{Title: title, Body: newTextView(msg), BodySize: ui.Size{W: 520, H: boxHeight(msg)}}
-	d.Right = []ui.DialogButton{{Label: "Close", Default: true, Cancel: true}}
-	d.Open(r.app)
-}
-
 // wrap breaks long lines at spaces so error bodies stay readable.
 func wrap(s string, width int) string {
 	var out []string
@@ -363,6 +340,12 @@ type item struct {
 	cols []string
 }
 
+// button is a labelled action.
+type button struct {
+	label string
+	do    func()
+}
+
 // manager is a dialog listing values that can be added and removed: members,
 // keys, tokens, URLs, scope maps.
 type manager struct {
@@ -372,18 +355,25 @@ type manager struct {
 	items   []item
 	loaded  bool
 	gen     int
+	seq     int // of the newest load; older answers are dropped
 	table   ui.Table
 	add     func()
-	remove  func(key string)
+	remove  func(key string) // nil: nothing can be removed
+	extra   []button         // after Remove
 }
 
 func (m *manager) refresh() {
 	m.gen = m.r.gen
+	m.seq++
+	seq, load := m.seq, m.load // load may be replaced while this one runs
 	var got []item
 	m.r.run(m.cluster, "Load", false, func(ctx context.Context, c *kanidm.Client) (err error) {
-		got, err = m.load(ctx, c)
+		got, err = load(ctx, c)
 		return err
 	}, func() {
+		if seq != m.seq {
+			return
+		}
 		m.items, m.loaded = got, true
 		m.table.Refresh()
 	})
@@ -409,11 +399,16 @@ func (m *manager) Draw(c *ui.Canvas, rect ui.Rect) {
 	if m.add != nil {
 		x += c.Button("Add...", x, rect.Y, 0, m.add) + c.Cols(8, 1)
 	}
-	var remove func()
-	if key, ok := m.selected(); ok {
-		remove = func() { m.remove(key) }
+	if m.remove != nil {
+		var remove func()
+		if key, ok := m.selected(); ok {
+			remove = func() { m.remove(key) }
+		}
+		x += c.Button("Remove", x, rect.Y, 0, remove) + c.Cols(8, 1)
 	}
-	c.Button("Remove", x, rect.Y, 0, remove)
+	for _, b := range m.extra {
+		x += c.Button(b.label, x, rect.Y, 0, b.do) + c.Cols(8, 1)
+	}
 	top := rect.Y + c.RowHeight() + c.Rows(8, 0)
 	m.table.Draw(c, ui.Rect{X: rect.X, Y: top, W: rect.W, H: rect.Y + rect.H - top})
 }

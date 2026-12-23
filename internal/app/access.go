@@ -2,12 +2,10 @@ package app
 
 import (
 	"cmp"
-	"context"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/DemiCloud/DemiGlass/ui"
 	"github.com/DemiCloud/kanidm-admin/internal/kanidm"
 )
 
@@ -71,28 +69,6 @@ func accessRows(account kanidm.Entry, groups []kanidm.Entry) [][3]string {
 		return cmp.Or(cmp.Compare(b[2], a[2]), cmp.Compare(a[0], b[0]))
 	})
 	return rows
-}
-
-// access shows what an account is a member of, directly or not.
-func (r *Root) access(cluster string, e kanidm.Entry) {
-	var rows [][3]string
-	r.run(cluster, "Load", false, func(ctx context.Context, c *kanidm.Client) error {
-		groups, err := c.Groups(ctx)
-		if err == nil {
-			rows = accessRows(e, groups)
-		}
-		return err
-	}, func() {
-		t := &ui.Table{
-			Columns: []ui.Column{{Title: "Group", Width: 280}, {Title: "How", Width: 300}, {Title: "Privileged", Width: 90}},
-			Len:     func() int { return len(rows) },
-			Cell:    func(row, col int) string { return rows[row][col] },
-		}
-		t.Placeholder = "In no group"
-		d := &ui.Dialog{Title: "Access of " + e.Get("name"), Body: tableView{t}, BodySize: ui.Size{W: 720, H: 420}}
-		d.Right = []ui.DialogButton{{Label: "Close", Default: true, Cancel: true}}
-		d.Open(r.app)
-	})
 }
 
 // expiryWindow is how long before its end an account is listed on the overview.

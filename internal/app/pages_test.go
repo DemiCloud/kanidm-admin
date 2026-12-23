@@ -31,9 +31,13 @@ func TestPages(t *testing.T) {
 		"/v1/person":                `[{"attrs":{"uuid":["p1"],"name":["alice"],"displayname":["Alice"],"spn":["alice@idm.example.com"],"account_expire":["2020-01-02T00:00:00Z"],"directmemberof":["ops@idm.example.com"],"memberof":["ops@idm.example.com","developers@idm.example.com"]}}]`,
 		"/v1/person/p1/_credential/_update_intent": `{"token":"abcde-fghij-klmno-pqrst","expiry_time":1798761600}`,
 		"/v1/recycle_bin":                          `[{"attrs":{"uuid":["d1"],"name":["carol"],"class":["person"]}}]`,
+		"/v1/service_account":                      `[{"attrs":{"uuid":["s1"],"name":["backup"],"displayname":["Backup job"],"spn":["backup@idm.example.com"]}}]`,
+		"/v1/person/p1/_credential/_status":        `{"creds":[{"uuid":"k1","type_":"Password"}]}`,
+		"/v1/person/p1/_attr/ssh_publickey":        `["laptop: ssh-ed25519 AAAAexample alice@example.com"]`,
+		"/v1/service_account/s1/_api_token":        `[{"token_id":"t1","label":"nightly","issued_at":1700000000,"purpose":"readwrite"}]`,
 	}
 	var mu sync.Mutex
-	var created, patched, added, described string
+	var created, patched, added, described, expiryCleared string
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/group" {
 			b, _ := io.ReadAll(r.Body)
@@ -51,6 +55,11 @@ func TestPages(t *testing.T) {
 			b, _ := io.ReadAll(r.Body)
 			mu.Lock()
 			patched = string(b)
+			mu.Unlock()
+		}
+		if r.Method == http.MethodDelete && r.URL.Path == "/v1/person/p1/_attr/account_expire" {
+			mu.Lock()
+			expiryCleared = r.Method
 			mu.Unlock()
 		}
 		if r.URL.Path == "/v1/group/g1/_attr/description" && r.Method != http.MethodGet {
@@ -273,7 +282,7 @@ func TestPages(t *testing.T) {
 	wait(`Undo "Save alice" on test?`)
 	s.Key(ui.KeyEscape)
 	s.Frame()
-	click("No") // the POSIX cell is a drop-down, and enabling asks first
+	tab("No") // alice's POSIX cell is a drop-down, and enabling asks first
 	s.Key(ui.KeyF2)
 	s.Frame()
 	shot("posixdrop")
@@ -293,12 +302,98 @@ func TestPages(t *testing.T) {
 	}
 	shot("readonly")
 
+	// clickLast clicks the last such text, which is the one in the top dialog.
+	clickLast := func(text string) {
+		t.Helper()
+		wait(text)
+		all := regexp.MustCompile(`"`+regexp.QuoteMeta(text)+`"@(\d+),(\d+)`).FindAllStringSubmatch(s.Dump(), -1)
+		if all == nil {
+			t.Fatalf("no %q in %s", text, s.Dump())
+		}
+		x, _ := strconv.Atoi(all[len(all)-1][1])
+		y, _ := strconv.Atoi(all[len(all)-1][2])
+		s.Click(int32(x)+4, int32(y)+4)
+		s.Frame()
+	}
+	// received waits for the server to have been sent something.
+	received := func(what string, v *string) string {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); ; s.Frame() {
+			mu.Lock()
+			got := *v
+			mu.Unlock()
+			if got != "" {
+				return got
+			}
+			if time.Now().After(end) {
+				t.Fatalf("%s never sent:\n%s", what, s.Dump())
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	mu.Lock()
+	patched = ""
+	mu.Unlock()
 	click("alice")
 	click("Edit")
-	click("Access...")
+	click("Open...")
+	wait("Person alice")
+	shot("persondetails")
+	s.Key(ui.KeyTab) // display name
+	s.Key(ui.KeyA, "ctrl")
+	s.Type("Alice L")
+	clickLast("Save")
+	if got, want := received("detail", &patched), `{"attrs":{"displayname":["Alice L"]}}`; got != want {
+		t.Errorf("patched %s, want %s", got, want)
+	}
+	clickLast("2020-01-02T00:00:00Z")
+	s.Key(ui.KeyA, "ctrl")
+	s.Key(ui.KeyBackspace)
+	s.Frame()
+	clickLast("Save")
+	wait("never expires")
+	shot("clearexpiry")
+	mu.Lock()
+	if expiryCleared != "" {
+		t.Error("expiry cleared without confirmation")
+	}
+	mu.Unlock()
+	clickLast("Save")
+	received("clearing the expiry", &expiryCleared)
+	s.Frame()
+
+	s.Key(ui.KeyTab, "ctrl")
 	wait("via ops")
-	shot("access")
-	click("Close")
+	shot("persongroups")
+	s.Key(ui.KeyTab, "ctrl")
+	wait("Reset link...")
+	wait("Password")
+	shot("credentials")
+	s.Key(ui.KeyTab, "ctrl")
+	wait("laptop")
+	shot("sshkeys")
+	s.Key(ui.KeyTab, "ctrl")
+	wait("Attribute")
+	shot("personattributes")
+	clickLast("Close")
+
+	s.Key(ui.KeyEscape) // lets go of Ctrl, which would add to the selection
+	s.Frame()
+	click("backup")
+	click("Edit")
+	click("Open...")
+	wait("Service account backup")
+	wait("Managed by")
+	shot("servicedetails")
+	s.Key(ui.KeyTab, "ctrl")
+	s.Frame()
+	s.Key(ui.KeyTab, "ctrl")
+	wait("nightly")
+	wait("Generate password...")
+	shot("apitokens")
+	clickLast("Close")
+	s.Key(ui.KeyEscape)
+	s.Frame()
 
 	click("alice")
 	click("Edit")

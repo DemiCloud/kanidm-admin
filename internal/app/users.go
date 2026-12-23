@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"maps"
 	"net/url"
 	"slices"
 	"sort"
@@ -77,6 +76,7 @@ func newUsersPage(r *Root) *listPage {
 		}
 	}
 	p.actions = r.userActions
+	p.open, p.opens = r.openAccount, true
 	return p
 }
 
@@ -123,27 +123,9 @@ func (r *Root) userActions(cluster string, e kanidm.Entry) []ui.MenuItem {
 	do := func(label string, fn func(string, kanidm.Entry)) ui.MenuItem {
 		return ui.MenuItem{Label: label, Do: func() { fn(cluster, e) }}
 	}
-	items := []ui.MenuItem{
-		do("Edit...", r.editAccount),
-		do("Validity...", r.editValidity),
-		do("Add to group...", r.addToGroup),
-		do("Access...", r.access),
-		do("SSH keys...", r.sshKeys),
-		do("POSIX...", r.posix),
-		{Separator: true},
-	}
+	items := []ui.MenuItem{do("Open...", r.openAccount)}
 	if e.Get(kindAttr) == kanidm.Person {
-		items = append(items,
-			do("Password reset link...", r.resetLink),
-			do("Email reset link...", r.resetEmail),
-			do("Credential status...", r.credentials),
-			do("POSIX password...", r.unixPassword),
-		)
-	} else {
-		items = append(items,
-			do("API tokens...", r.apiTokens),
-			do("Generate password...", r.generatePassword),
-		)
+		items = append(items, do("Password reset link...", r.resetLink))
 	}
 	return append(items, ui.MenuItem{Separator: true}, do("Delete...", r.deleteEntry))
 }
@@ -157,69 +139,6 @@ func changed(e kanidm.Entry, fields map[string]*input) kanidm.Attrs {
 		}
 	}
 	return out
-}
-
-func (r *Root) editAccount(cluster string, e kanidm.Entry) {
-	if e.Get(kindAttr) == kanidm.Person { // nothing to pick: persons manage themselves
-		r.editAccountForm(cluster, e, nil)
-		return
-	}
-	r.withEntries(cluster, func(all []kanidm.Entry) { r.editAccountForm(cluster, e, all) })
-}
-
-func (r *Root) editAccountForm(cluster string, e kanidm.Entry, all []kanidm.Entry) {
-	labels := [][2]string{{"name", "Name"}, {"displayname", "Display name"}, {"mail", "Email (first)"}}
-	if e.Get(kindAttr) == kanidm.Person {
-		labels = append(labels, [2]string{"legalname", "Legal name"})
-	} else {
-		labels = append(labels, [2]string{"entry_managed_by", "Managed by"})
-	}
-	kind, id := e.Get(kindAttr), e.Get("uuid")
-	byName := map[string]*input{}
-	var inputs []*input
-	for _, f := range labels {
-		in := text(f[1], e.Get(f[0]), "")
-		if f[0] == managedBy {
-			in = managerPick(e.Get(f[0]), "", all)
-		}
-		byName[f[0]], inputs = in, append(inputs, in)
-	}
-	var unix *input // offered while the account has no POSIX settings
-	if !isPosix(e) {
-		unix = toggle("POSIX", false)
-		inputs = append(inputs, unix)
-	}
-	r.form("Edit "+e.Get("name"), "Save", func() string {
-		patch := changed(e, byName)
-		enable := unix != nil && unix.sw.On
-		if len(patch) == 0 && !enable {
-			return ""
-		}
-		if v, ok := patch["name"]; ok && len(v) == 0 {
-			return "Name cannot be empty."
-		}
-		save := func(ctx context.Context, c *kanidm.Client) error {
-			if len(patch) > 0 {
-				if err := c.Patch(ctx, kind, id, patch); err != nil {
-					return err
-				}
-			}
-			if !enable {
-				return nil
-			}
-			err := c.UnixExtend(ctx, kind, id, nil, "")
-			if err != nil && len(patch) > 0 {
-				return partly(slices.Sorted(maps.Keys(patch)), []string{"POSIX"}, err)
-			}
-			return err
-		}
-		do := attrsChange(kind, id, slices.Sorted(maps.Keys(patch)), save)
-		if enable {
-			do = func(ctx context.Context, c *kanidm.Client) (call, error) { return nil, save(ctx, c) }
-		}
-		r.record(cluster, "Save "+e.Get("name"), do, nil)
-		return ""
-	}, inputs...)
 }
 
 // posixWidth fits the POSIX column's title and sort arrow.
@@ -422,25 +341,6 @@ func partly(saved, left []string, err error) error {
 	return fmt.Errorf("saved: %s\nnot confirmed: %s\n%w", strings.Join(saved, ", "), strings.Join(left, ", "), err)
 }
 
-func (r *Root) editValidity(cluster string, e kanidm.Entry) {
-	from := text("Valid from", e.Get("account_valid_from"), "YYYY-MM-DD, empty: always")
-	to := text("Expires", e.Get("account_expire"), "YYYY-MM-DD, empty: never")
-	r.form("Validity of "+e.Get("name"), "Save", func() string {
-		f, err := parseTime(from.val())
-		if err != nil {
-			return err.Error()
-		}
-		t, err := parseTime(to.val())
-		if err != nil {
-			return err.Error()
-		}
-		r.record(cluster, "Set validity", attrsChange(e.Get(kindAttr), e.Get("uuid"), []string{"account_valid_from", "account_expire"}, func(ctx context.Context, c *kanidm.Client) error {
-			return setAttrs(ctx, c, e, map[string]string{"account_valid_from": f, "account_expire": t})
-		}), nil)
-		return ""
-	}, from, to)
-}
-
 func (r *Root) addToGroup(cluster string, e kanidm.Entry) {
 	var all []kanidm.Entry
 	r.run(cluster, "Load groups", false, func(ctx context.Context, c *kanidm.Client) (err error) {
@@ -468,9 +368,10 @@ func (r *Root) addToGroup(cluster string, e kanidm.Entry) {
 	})
 }
 
-func (r *Root) sshKeys(cluster string, e kanidm.Entry) {
-	kind, id, name := e.Get(kindAttr), e.Get("uuid"), e.Get("name")
-	r.manage("SSH keys of "+name, []ui.Column{{Title: "Label", Width: 160}, {Title: "Key", Width: 460}},
+// sshKeys lists the keys of the account that now returns, as last loaded.
+func (r *Root) sshKeys(cluster string, now func() kanidm.Entry) *manager {
+	kind, id := now().Get(kindAttr), now().Get("uuid")
+	return r.newManager(cluster, []ui.Column{{Title: "Label", Width: 160}, {Title: "Key", Width: 460}},
 		func(ctx context.Context, c *kanidm.Client) ([]item, error) {
 			keys, err := c.Attr(ctx, kind, id, "ssh_publickey")
 			var out []item
@@ -494,7 +395,7 @@ func (r *Root) sshKeys(cluster string, e kanidm.Entry) {
 			}, tag, key)
 		},
 		func(tag string) {
-			r.app.ConfirmDanger("Remove SSH key", "Remove the key \""+tag+"\" from "+name+" on "+cluster+"?", "Remove", func() {
+			r.app.ConfirmDanger("Remove SSH key", "Remove the key \""+tag+"\" from "+now().Get("name")+" on "+cluster+"?", "Remove", func() {
 				r.record(cluster, "Remove SSH key", sshKeyChange(kind, id, tag, func(ctx context.Context, c *kanidm.Client) error {
 					return c.DeleteSSHKey(ctx, kind, id, tag)
 				}), nil)
@@ -514,32 +415,6 @@ func parseGID(s string) (*uint32, error) {
 	return &v, nil
 }
 
-// posix enables POSIX attributes on an account or group, or changes them.
-func (r *Root) posix(cluster string, e kanidm.Entry) {
-	kind, id := e.Get(kindAttr), e.Get("uuid")
-	gid := text("GID number", e.Get("gidnumber"), "empty: chosen by the server")
-	inputs := []*input{gid}
-	var shell *input
-	if kind != kanidm.Group {
-		shell = suggest("Login shell", e.Get("loginshell"), "/bin/bash", shells)
-		inputs = append(inputs, shell)
-	}
-	r.form("POSIX settings of "+e.Get("name"), "Save", func() string {
-		g, err := parseGID(gid.val())
-		if err != nil {
-			return err.Error()
-		}
-		sh := ""
-		if shell != nil {
-			sh = shell.val()
-		}
-		r.run(cluster, "Set POSIX", true, func(ctx context.Context, c *kanidm.Client) error {
-			return c.UnixExtend(ctx, kind, id, g, sh)
-		}, nil)
-		return ""
-	}, inputs...)
-}
-
 func (r *Root) unixPassword(cluster string, e kanidm.Entry) {
 	pass, again := secretText("New password"), secretText("Again")
 	r.form("POSIX password of "+e.Get("name")+" (empty removes it)", "Save", func() string {
@@ -547,9 +422,16 @@ func (r *Root) unixPassword(cluster string, e kanidm.Entry) {
 		if p != again.field.Text {
 			return "The passwords differ."
 		}
-		r.run(cluster, "Set POSIX password", true, func(ctx context.Context, c *kanidm.Client) error {
-			return c.SetUnixPassword(ctx, e.Get("uuid"), p)
-		}, nil)
+		set := func() {
+			r.run(cluster, "Set POSIX password", true, func(ctx context.Context, c *kanidm.Client) error {
+				return c.SetUnixPassword(ctx, e.Get("uuid"), p)
+			}, nil)
+		}
+		if p != "" {
+			set()
+			return ""
+		}
+		r.app.ConfirmDanger("Remove POSIX password", "Remove the POSIX password of "+e.Get("name")+" on "+cluster+"? It can no longer be used to sign in.", "Remove", set)
 		return ""
 	}, pass, again)
 }
@@ -608,29 +490,27 @@ func (r *Root) resetEmail(cluster string, e kanidm.Entry) {
 	}, email, hours)
 }
 
-func (r *Root) credentials(cluster string, e kanidm.Entry) {
-	var creds []kanidm.Credential
-	r.run(cluster, "Credential status", false, func(ctx context.Context, c *kanidm.Client) (err error) {
-		creds, err = c.Credentials(ctx, e.Get("uuid"))
-		return err
-	}, func() {
-		var b strings.Builder
-		for _, cr := range creds {
-			b.WriteString(string(cr.Type) + "\n")
-		}
-		if len(creds) == 0 {
-			b.WriteString("No credentials.")
-		}
-		r.listing("Credentials of "+e.Get("name"), b.String())
-	})
+// credentials lists the types of credential a person has.
+func (r *Root) credentials(cluster string, e kanidm.Entry) *manager {
+	id := e.Get("uuid")
+	return r.newManager(cluster, []ui.Column{{Title: "Credential", Width: 580}},
+		func(ctx context.Context, c *kanidm.Client) ([]item, error) {
+			creds, err := c.Credentials(ctx, id)
+			var out []item
+			for i, cr := range creds {
+				out = append(out, item{strconv.Itoa(i), []string{strings.Trim(string(cr.Type), `"`)}})
+			}
+			return out, err
+		}, nil, nil)
 }
 
 func unixTime(s int64) string { return time.Unix(s, 0).Format("2006-01-02 15:04") }
 
-func (r *Root) apiTokens(cluster string, e kanidm.Entry) {
-	id, name := e.Get("uuid"), e.Get("name")
+// apiTokens lists the tokens of the account that now returns, as last loaded.
+func (r *Root) apiTokens(cluster string, now func() kanidm.Entry) *manager {
+	id := now().Get("uuid")
 	cols := []ui.Column{{Title: "Label", Width: 200}, {Title: "Access", Width: 100}, {Title: "Issued", Width: 150}, {Title: "Expires", Width: 150}}
-	r.manage("API tokens of "+name, cols,
+	return r.newManager(cluster, cols,
 		func(ctx context.Context, c *kanidm.Client) ([]item, error) {
 			tokens, err := c.APITokens(ctx, id)
 			var out []item
@@ -674,7 +554,7 @@ func (r *Root) apiTokens(cluster string, e kanidm.Entry) {
 			}, label, expiry, write)
 		},
 		func(tokenID string) {
-			r.app.ConfirmDanger("Destroy API token", "Destroy this token of "+name+" on "+cluster+"? Whatever uses it stops working.", "Destroy", func() {
+			r.app.ConfirmDanger("Destroy API token", "Destroy this token of "+now().Get("name")+" on "+cluster+"? Whatever uses it stops working.", "Destroy", func() {
 				r.run(cluster, "Destroy API token", true, func(ctx context.Context, c *kanidm.Client) error {
 					return c.DeleteAPIToken(ctx, id, tokenID)
 				}, nil)

@@ -47,25 +47,30 @@ func (r *Root) newGroupDialog(cluster string, e kanidm.Entry, all []kanidm.Entry
 	}
 	g.rules = &formView{inputs: g.policy}
 
-	table := &ui.Table{
-		Columns: []ui.Column{{Title: "Attribute", Width: 200}, {Title: "Value", Width: 400}},
-		Len:     func() int { return len(g.attrs) },
-		Cell:    func(row, col int) string { return g.attrs[row][col] },
-	}
-	table.OnMenu = func(row int) []ui.MenuItem {
-		if row < 0 {
-			return nil
-		}
-		return []ui.MenuItem{{Label: "Copy value", Do: func() { r.app.SetClipboard(g.attrs[row][1]) }}}
-	}
 	g.tabs = ui.Tabs{
 		Titles:   []string{"Details", "Members", "Policy", "All attributes"},
-		Pages:    []ui.View{padded{g.details}, padded{r.memberList(cluster, e)}, padded{g.rules}, padded{tableView{table}}},
+		Pages:    []ui.View{padded{g.details}, padded{r.memberList(cluster, e)}, padded{g.rules}, padded{r.attrTable(func() [][2]string { return g.attrs })}},
 		OnChange: func(int) { g.show() },
 	}
 	g.d = &ui.Dialog{Title: "Group " + e.Get("name"), Body: g, BodySize: ui.Size{W: 640, H: 360}}
 	g.show()
 	g.d.Open(r.app)
+}
+
+// attrTable lists every attribute value of the entry a dialog shows.
+func (r *Root) attrTable(rows func() [][2]string) tableView {
+	table := &ui.Table{
+		Columns: []ui.Column{{Title: "Attribute", Width: 200}, {Title: "Value", Width: 400}},
+		Len:     func() int { return len(rows()) },
+		Cell:    func(row, col int) string { return rows()[row][col] },
+	}
+	table.OnMenu = func(row int) []ui.MenuItem {
+		if row < 0 {
+			return nil
+		}
+		return []ui.MenuItem{{Label: "Copy value", Do: func() { r.app.SetClipboard(rows()[row][1]) }}}
+	}
+	return tableView{table}
 }
 
 // padded keeps a page off the tab strip.

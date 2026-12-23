@@ -1,0 +1,371 @@
+package app
+
+import (
+	"context"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/DemiCloud/DemiGlass/ui"
+	"github.com/DemiCloud/kanidm-admin/internal/kanidm"
+)
+
+// The tabs of an account dialog.
+const (
+	tabDetails = iota
+	tabGroups
+	tabCredentials // API tokens for a service account
+	tabSSHKeys
+)
+
+// accountDialog shows one person or service account in tabs, and edits it.
+type accountDialog struct {
+	r       *Root
+	cluster string
+	entry   kanidm.Entry // as last loaded; the fields are compared with it
+	d       *ui.Dialog
+	tabs    ui.Tabs
+
+	name, display, mail, other *input // other: legal name or managed by
+	from, expires              *input
+	posix, gid, shell          *input
+	details                    *formView
+	attrs                      [][2]string
+
+	groups, creds, keys *manager // each made when its tab is first shown
+}
+
+// openAccount opens the account. A service account waits for the names its
+// manager picker offers.
+func (r *Root) openAccount(cluster string, e kanidm.Entry) {
+	if e.Get(kindAttr) == kanidm.Person { // nothing to pick: persons manage themselves
+		r.newAccountDialog(cluster, e, nil)
+		return
+	}
+	r.withEntries(cluster, func(all []kanidm.Entry) { r.newAccountDialog(cluster, e, all) })
+}
+
+func (d *accountDialog) person() bool { return d.entry.Get(kindAttr) == kanidm.Person }
+
+// otherAttr is the attribute only this kind of account has among the details.
+func (d *accountDialog) otherAttr() string {
+	if d.person() {
+		return "legalname"
+	}
+	return managedBy
+}
+
+func (d *accountDialog) title() string {
+	if d.person() {
+		return "Person " + d.entry.Get("name")
+	}
+	return "Service account " + d.entry.Get("name")
+}
+
+func (r *Root) newAccountDialog(cluster string, e kanidm.Entry, all []kanidm.Entry) {
+	d := &accountDialog{r: r, cluster: cluster, entry: e, attrs: attributeRows(e)}
+	d.name = text("Name", e.Get("name"), "")
+	d.display = text("Display name", e.Get("displayname"), "")
+	d.mail = text("Email (first)", e.Get("mail"), "")
+	if d.person() {
+		d.other = text("Legal name", e.Get("legalname"), "")
+	} else {
+		d.other = managerPick(e.Get(managedBy), "", all)
+	}
+	d.from = text("Valid from", e.Get("account_valid_from"), "YYYY-MM-DD, empty: always")
+	d.expires = text("Expires", e.Get("account_expire"), "YYYY-MM-DD, empty: never")
+	d.posix = toggle("POSIX", isPosix(e))
+	d.lockPosix()
+	d.gid = text("GID number", e.Get("gidnumber"), "empty: chosen by the server")
+	d.shell = suggest("Login shell", e.Get("loginshell"), "/bin/bash", shells)
+	d.details = &formView{inputs: []*input{d.name, d.display, d.mail, d.other, d.from, d.expires, d.posix, d.gid, d.shell}}
+
+	credentials := "Credentials"
+	if !d.person() {
+		credentials = "API tokens"
+	}
+	d.tabs = ui.Tabs{
+		Titles:   []string{"Details", "Groups", credentials, "SSH keys", "All attributes"},
+		Pages:    []ui.View{padded{d.details}, nil, nil, nil, padded{r.attrTable(func() [][2]string { return d.attrs })}},
+		OnChange: func(int) { d.show() },
+	}
+	d.d = &ui.Dialog{Title: d.title(), Body: d, BodySize: ui.Size{W: 680, H: 420}}
+	d.show()
+	d.d.Open(r.app)
+}
+
+// lockPosix keeps a service account from switching POSIX off: the server does
+// not let it.
+func (d *accountDialog) lockPosix() {
+	d.posix.sw.Disabled = !d.person() && isPosix(d.entry)
+	if d.posix.sw.Disabled {
+		d.posix.sw.On = true
+	}
+}
+
+// show sets up the tab that was chosen. A list is made, and so loaded, only
+// once its tab is shown.
+func (d *accountDialog) show() {
+	d.details.focused = false
+	d.d.Right = []ui.DialogButton{{Label: "Close", Cancel: true}}
+	list := func(m **manager, build func() *manager) {
+		if *m == nil {
+			*m = build()
+			d.tabs.Pages[d.tabs.Selected] = padded{*m}
+		}
+	}
+	now := func() kanidm.Entry { return d.entry }
+	switch d.tabs.Selected {
+	case tabDetails:
+		d.d.Right = append(d.d.Right, ui.DialogButton{Label: "Save", Default: true, Keep: true, Do: d.save})
+	case tabGroups:
+		list(&d.groups, d.groupList)
+	case tabCredentials:
+		list(&d.creds, func() *manager {
+			if d.person() {
+				m := d.r.credentials(d.cluster, d.entry)
+				m.extra = d.credentialButtons()
+				return m
+			}
+			m := d.r.apiTokens(d.cluster, now)
+			m.extra = []button{{"Generate password...", func() { d.r.generatePassword(d.cluster, d.entry) }}}
+			return m
+		})
+	case tabSSHKeys:
+		list(&d.keys, func() *manager { return d.r.sshKeys(d.cluster, now) })
+	}
+}
+
+func (d *accountDialog) credentialButtons() []button {
+	b := []button{
+		{"Reset link...", func() { d.r.resetLink(d.cluster, d.entry) }},
+		{"Email reset link...", func() { d.r.resetEmail(d.cluster, d.entry) }},
+	}
+	if isPosix(d.entry) {
+		b = append(b, button{"POSIX password...", func() { d.r.unixPassword(d.cluster, d.entry) }})
+	}
+	return b
+}
+
+// groupLoad lists the groups of e, which the goroutine gets as it was.
+func groupLoad(e kanidm.Entry) func(context.Context, *kanidm.Client) ([]item, error) {
+	return func(ctx context.Context, c *kanidm.Client) ([]item, error) {
+		groups, err := c.Groups(ctx)
+		if err != nil {
+			return nil, err
+		}
+		var out []item
+		for _, row := range accessRows(e, groups) {
+			out = append(out, item{row[0], row[:]})
+		}
+		return out, nil
+	}
+}
+
+func (d *accountDialog) groupList() *manager {
+	cols := []ui.Column{{Title: "Group", Width: 240}, {Title: "How", Width: 300}, {Title: "Privileged", Width: 90}}
+	return d.r.newManager(d.cluster, cols, groupLoad(d.entry),
+		func() { d.r.addToGroup(d.cluster, d.entry) }, nil)
+}
+
+// sameTime reports whether two dates, as typed or as loaded, are one instant.
+func sameTime(a, b string) bool {
+	if a == b {
+		return true
+	}
+	parse := func(s string) (time.Time, error) {
+		s, err := parseTime(s)
+		if err != nil {
+			return time.Time{}, err
+		}
+		return time.Parse(time.RFC3339, s)
+	}
+	x, errX := parse(a)
+	y, errY := parse(b)
+	return errX == nil && errY == nil && x.Equal(y)
+}
+
+// sync takes over what was reloaded, leaving fields that were typed in alone.
+func (d *accountDialog) sync() {
+	p := d.r.users
+	if p.cluster != d.cluster || p.loading || p.gen != d.r.gen {
+		return
+	}
+	i := slices.IndexFunc(p.all, func(e kanidm.Entry) bool { return e.Get("uuid") == d.entry.Get("uuid") })
+	if i < 0 {
+		return
+	}
+	now, old := p.all[i], d.entry
+	if maps.EqualFunc(now.Attrs, old.Attrs, slices.Equal) {
+		return
+	}
+	d.entry, d.attrs = now, attributeRows(now)
+	d.d.Title = d.title()
+	follow := func(in *input, attr string) {
+		if in.val() == old.Get(attr) {
+			in.set(now.Get(attr))
+		}
+	}
+	follow(d.name, "name")
+	follow(d.display, "displayname")
+	follow(d.mail, "mail")
+	follow(d.other, d.otherAttr())
+	follow(d.gid, "gidnumber")
+	follow(d.shell, "loginshell")
+	// The server may write a date another way than it was typed.
+	date := func(in *input, attr string) {
+		if sameTime(in.val(), old.Get(attr)) || sameTime(in.val(), now.Get(attr)) {
+			in.set(now.Get(attr))
+		}
+	}
+	date(d.from, "account_valid_from")
+	date(d.expires, "account_expire")
+	if d.posix.sw.On == isPosix(old) {
+		d.posix.sw.On = isPosix(now)
+	}
+	d.lockPosix()
+	if d.groups != nil {
+		d.groups.load = groupLoad(now)
+		d.groups.refresh()
+	}
+	if d.creds != nil && d.person() {
+		d.creds.extra = d.credentialButtons()
+	}
+}
+
+// Draw implements ui.View.
+func (d *accountDialog) Draw(c *ui.Canvas, r ui.Rect) {
+	d.sync()
+	d.tabs.Draw(c, r)
+}
+
+// Event implements ui.View.
+func (d *accountDialog) Event(e ui.Event) bool { return d.tabs.Event(e) }
+
+// save writes the details that differ from the entry, after one confirmation
+// of everything that needs it.
+func (d *accountDialog) save() {
+	r, cluster, e := d.r, d.cluster, d.entry
+	kind, id, what := e.Get(kindAttr), e.Get("uuid"), "Save "+e.Get("name")
+	fail := func(msg string) { r.app.Alert(what, msg) }
+	if d.name.val() == "" {
+		fail("Name cannot be empty.")
+		return
+	}
+	patch := changed(e, map[string]*input{
+		"name": d.name, "displayname": d.display, "mail": d.mail, d.otherAttr(): d.other,
+	})
+
+	set := map[string]string{} // written one attribute at a time
+	var warnings []string
+	for _, f := range []struct {
+		in           *input
+		attr, effect string
+	}{
+		{d.from, "account_valid_from", "Clearing Valid from makes the account valid at once."},
+		{d.expires, "account_expire", "Clearing Expires means the account never expires; an expired one can sign in again."},
+	} {
+		if sameTime(f.in.val(), e.Get(f.attr)) {
+			continue
+		}
+		t, err := parseTime(f.in.val())
+		if err != nil {
+			fail(err.Error())
+			return
+		}
+		set[f.attr] = t
+		if t == "" {
+			warnings = append(warnings, f.effect)
+		}
+	}
+
+	on, was := d.posix.sw.On, isPosix(e)
+	var gid *uint32
+	shell := d.shell.val()
+	extend := false
+	switch {
+	case on:
+		var err error
+		if gid, err = parseGID(d.gid.val()); err != nil {
+			fail(err.Error())
+			return
+		}
+		if was && gid == nil {
+			fail("The GID number cannot be empty.")
+			return
+		}
+		newShell := shell != e.Get("loginshell")
+		if was && newShell && shell == "" {
+			set["loginshell"] = ""
+		}
+		extend = !was || d.gid.val() != e.Get("gidnumber") || newShell && shell != ""
+		if was && !newShell {
+			shell = "" // left as it is
+		}
+		if !was && !d.person() {
+			warnings = append(warnings, "POSIX cannot be disabled again on a service account.")
+		}
+	case !was && (d.gid.val() != "" || shell != ""):
+		fail("Switch POSIX on to set a GID number or login shell.")
+		return
+	}
+	remove := was && !on
+
+	apply := func() {
+		names := slices.Sorted(maps.Keys(patch))
+		single := slices.Sorted(maps.Keys(set))
+		rest := slices.Clone(single)
+		if extend {
+			rest = append(rest, "POSIX")
+		}
+		write := func(ctx context.Context, c *kanidm.Client) error {
+			if len(patch) > 0 {
+				if err := c.Patch(ctx, kind, id, patch); err != nil {
+					return err
+				}
+			}
+			err := setAttrs(ctx, c, e, set)
+			if err == nil && extend {
+				err = c.UnixExtend(ctx, kind, id, gid, shell)
+			}
+			if err != nil && len(patch) > 0 {
+				return partly(names, rest, err)
+			}
+			return err
+		}
+		switch undoable := slices.Concat(names, single); {
+		case len(undoable) > 0:
+			r.record(cluster, what, attrsChange(kind, id, undoable, write), nil)
+		case extend: // POSIX settings cannot be undone
+			r.run(cluster, what, true, write, nil)
+		case !remove:
+			r.app.Toast("Nothing to save")
+		}
+		if remove {
+			r.saveCell(cluster, e, "posix", "No") // asks first
+		}
+	}
+
+	// Posted, so that the confirmation has closed before anything opens.
+	ok := func() { r.app.Post(apply) }
+	v, renamed := patch["name"]
+	var ask []string
+	label, title := "Save", what
+	if renamed {
+		ask = append(ask, "Rename "+e.Get("name")+" to "+strings.Join(v, "")+" on "+cluster+"?")
+		label, title = "Rename", "Rename"
+	} else if len(warnings) > 0 {
+		ask = append(ask, "Save "+strconv.Quote(e.Get("name"))+" on "+cluster+"?")
+	}
+	msg := strings.Join(append(ask, warnings...), "\n")
+	switch {
+	case len(warnings) > 0:
+		r.app.ConfirmDanger(title, msg, label, ok)
+	case renamed:
+		r.app.Confirm(title, msg, label, ok)
+	default:
+		apply()
+	}
+}
