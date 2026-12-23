@@ -258,7 +258,11 @@ func TestPages(t *testing.T) {
 	s.Key(ui.KeyTab, "ctrl")
 	s.Frame()
 	shot("policy")
-	click("(unset)")
+	label, ok := s.Find("Minimum credential") // other drop-downs read "(unset)" too
+	if !ok {
+		t.Fatal("no minimum credential field")
+	}
+	s.Click(label.Rect.X+200, label.Rect.Y+label.Rect.H/2)
 	wait("attested_passkey")
 	shot("policydrop")
 	s.Key(ui.KeyEscape)

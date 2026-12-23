@@ -133,6 +133,9 @@ var policy = []struct {
 	{"privilege_expiry", "Write mode expiry (s)", "seconds", nil},
 	{"auth_password_minimum_length", "Password min length", "characters", nil},
 	{"credential_type_minimum", "Minimum credential", "", []string{"any", "mfa", "passkey", "attested_passkey"}},
+	{"limit_search_max_results", "Search result limit", "entries", nil},
+	{"limit_search_max_filter_test", "Search filter test limit", "entries", nil},
+	{"allow_primary_cred_fallback", "Primary password fallback", "", []string{"true", "false"}},
 }
 
 func (r *Root) savePolicy(cluster string, e kanidm.Entry, want map[string]string) {

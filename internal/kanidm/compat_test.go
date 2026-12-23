@@ -164,6 +164,9 @@ func TestCompat(t *testing.T) {
 				"authsession_expiry":           {"3600"},
 				"privilege_expiry":             {"600"},
 				"auth_password_minimum_length": {"16"},
+				"limit_search_max_results":     {"0", "4294967295"},
+				"limit_search_max_filter_test": {"2048"},
+				"allow_primary_cred_fallback":  {"true", "false"},
 				"credential_type_minimum":      {"any", "mfa", "passkey", "attested_passkey"},
 			} {
 				for _, v := range values {
