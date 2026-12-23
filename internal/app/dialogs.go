@@ -99,7 +99,7 @@ func choice(label, value string, options []string) *input {
 	if value != "" && !slices.Contains(items, value) {
 		items = append(items, value)
 	}
-	return &input{label: label, pick: &ui.Combo{Items: items, Selected: max(slices.Index(items, value), 0)}}
+	return &input{label: label, pick: &ui.Combo{Items: items, Selected: max(slices.Index(items, value), 0), Filter: true}}
 }
 
 // suggest is a text field that offers options and filters them while typing;
