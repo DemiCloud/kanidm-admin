@@ -216,3 +216,44 @@ func TestCompatUndo(t *testing.T) {
 	client("name", "notes")
 	undo("create client", c, created)
 }
+
+// TestCompatAccess checks what the server says about inherited membership.
+func TestCompatAccess(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	c := compatSignIn(t, ctx, "idm_admin", "KANIDM_COMPAT_PASSWORD_FILE")
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(c.Create(ctx, kanidm.Person, kanidm.Attrs{"name": {"erin"}, "displayname": {"Erin"}}))
+	must(c.Create(ctx, kanidm.Group, kanidm.Attrs{"name": {"inner"}}))
+	must(c.Create(ctx, kanidm.Group, kanidm.Attrs{"name": {"outer"}}))
+	must(c.AddAttr(ctx, kanidm.Group, "inner", "member", "erin"))
+	must(c.AddAttr(ctx, kanidm.Group, "outer", "member", "inner"))
+	must(c.AddAttr(ctx, kanidm.Group, "idm_people_admins", "member", "outer"))
+	people, err := c.Persons(ctx)
+	must(err)
+	groups, err := c.Groups(ctx)
+	must(err)
+	got := map[string][2]string{}
+	for _, p := range people {
+		if p.Get("name") == "erin" {
+			for _, row := range accessRows(p, groups) {
+				got[row[0]] = [2]string{row[1], row[2]}
+			}
+		}
+	}
+	for name, want := range map[string][2]string{
+		"inner":             {"direct", "Yes"},
+		"outer":             {"through inner", "Yes"},
+		"idm_people_admins": {"through outer", "Yes"},
+		"idm_all_persons":   {"direct", ""},
+	} {
+		if got[name] != want {
+			t.Errorf("%s: got %q, want %q", name, got[name], want)
+		}
+	}
+}

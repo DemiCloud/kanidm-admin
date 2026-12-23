@@ -25,10 +25,10 @@ func TestPages(t *testing.T) {
 		"/v1/self": `{"youare":{"attrs":{"uuid":["u0"],"spn":["admin@idm.example.com"]}}}`,
 		"/v1/group": `[{"attrs":{"uuid":["g1"],"name":["developers"],"spn":["developers@idm.example.com"],"member":["ops@idm.example.com","alice@idm.example.com"]}},
 			{"attrs":{"uuid":["g2"],"name":["ops"],"spn":["ops@idm.example.com"],"member":["bob@idm.example.com"]}},
-			{"attrs":{"uuid":["00000000-0000-0000-0000-000000000001"],"name":["idm_admins"],"spn":["idm_admins@idm.example.com"]}}]`,
+			{"attrs":{"uuid":["00000000-0000-0000-0000-000000000001"],"name":["idm_admins"],"spn":["idm_admins@idm.example.com"],"memberof":["idm_high_privilege@idm.example.com"]}}]`,
 		"/v1/group/g1/_attr/member": `["alice@idm.example.com","ops@idm.example.com"]`,
 		"/v1/oauth2":                `[{"attrs":{"uuid":["c1"],"name":["wiki"],"displayname":["Team wiki"],"oauth2_rs_scope_map":["developers@idm.example.com: {\"openid\", \"email\"}"]}}]`,
-		"/v1/person":                `[{"attrs":{"uuid":["p1"],"name":["alice"],"displayname":["Alice"],"spn":["alice@idm.example.com"]}}]`,
+		"/v1/person":                `[{"attrs":{"uuid":["p1"],"name":["alice"],"displayname":["Alice"],"spn":["alice@idm.example.com"],"account_expire":["2020-01-02T00:00:00Z"],"directmemberof":["ops@idm.example.com"],"memberof":["ops@idm.example.com","developers@idm.example.com"]}}]`,
 		"/v1/person/p1/_credential/_update_intent": `{"token":"abcde-fghij-klmno-pqrst","expiry_time":1798761600}`,
 		"/v1/recycle_bin":                          `[{"attrs":{"uuid":["d1"],"name":["carol"],"class":["person"]}}]`,
 	}
@@ -103,6 +103,8 @@ func TestPages(t *testing.T) {
 	wait("Online")
 	wait(insecureWarning)
 	wait("Not verified")
+	wait("Account expiry")
+	wait("expired")
 	shot("overview")
 
 	tab("Groups")
@@ -111,6 +113,7 @@ func TestPages(t *testing.T) {
 	click("Show built-in entries")
 	wait("3 of 3")
 	wait("idm_admins")
+	wait("Yes") // marked as privileged
 	click("View")
 	click("Columns")
 	wait("UUID")
@@ -224,6 +227,13 @@ func TestPages(t *testing.T) {
 		t.Errorf("a read-only cell opened a popup:\n%s", s.Dump())
 	}
 	shot("readonly")
+
+	click("alice")
+	click("Edit")
+	click("Access...")
+	wait("through ops")
+	shot("access")
+	click("Close")
 
 	click("alice")
 	click("Edit")

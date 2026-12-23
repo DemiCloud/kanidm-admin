@@ -2,6 +2,10 @@
 
 Verified against the KanIDM docs (`book/src`) and source (`proto`, `server/core/src/https`) at 1.13.0-dev. Re-check against the server version in use; the API is versioned `/v1` but still moves. `make compat` checks the calls against throwaway servers (1.11.2 and 1.12.4 pass; `VERSIONS="..."` picks others). Those releases send no `X-KANIDM-VERSION` on `/status`.
 
+## Membership
+
+A person or group entry lists every group it is in under `memberof`, inherited ones too; `directmemberof` has the direct ones. Privileged groups are members of `idm_high_privilege`.
+
 ## Transport
 
 - HTTPS only. Default `127.0.0.1:8443`. The `domain` and `origin` server settings must match or WebAuthn and OAuth2 break.

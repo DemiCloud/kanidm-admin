@@ -4,6 +4,7 @@ import (
 	"context"
 	"image"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +22,8 @@ type overview struct {
 	seq    int            // drops answers of a superseded load
 	self   kanidm.Self
 	counts map[string]count
+	// accounts are the listed persons and service accounts, by list.
+	accounts map[string][]kanidm.Entry
 
 	cluster string  // cluster and URLs that were probed
 	global  probed  // the cluster's own URL, for its certificate
@@ -97,6 +100,7 @@ func (o *overview) sync() {
 func (o *overview) reload() {
 	o.seq++
 	o.self, o.counts = kanidm.Self{}, map[string]count{}
+	o.accounts = map[string][]kanidm.Entry{}
 	client, seq := o.client, o.seq
 	if client == nil {
 		return
@@ -133,6 +137,9 @@ func (o *overview) reload() {
 					}
 				}
 				o.counts[c.label] = n
+				if c.label == "Users" || c.label == "Service accounts" {
+					o.accounts[c.label] = l
+				}
 			}
 		})
 	}
@@ -227,8 +234,38 @@ func (o *overview) sections(now time.Time) []section {
 		}
 		me.facts = append(me.facts, fact{label: label, value: name})
 	}
-	return []section{server, me}
+	out := []section{server, me}
+	if s, ok := o.expiry(now); ok {
+		out = append([]section{s}, out...)
+	}
+	return out
 }
+
+// expiryRows is the most accounts the expiry card names.
+const expiryRows = 5
+
+// expiry is the card naming accounts at or near their end, if there are any.
+func (o *overview) expiry(now time.Time) (section, bool) {
+	list := expiringAccounts(slices.Concat(o.accounts["Users"], o.accounts["Service accounts"]), now)
+	s := section{title: expiryTitle, icon: glyphUser}
+	for i, a := range list {
+		if i == expiryRows && len(list) > expiryRows+1 {
+			s.facts = append(s.facts, fact{value: "and " + strconv.Itoa(len(list)-i) + " more"})
+			break
+		}
+		f := fact{label: a.name, value: a.at.Local().Format("2006-01-02"), colour: failed.dot(), rest: "expired"}
+		if left := a.at.Sub(now); left > 0 {
+			f.rest = "in " + strconv.Itoa(int(left.Hours()/24)) + " days"
+			if left >= expirySoon {
+				f.colour = ui.RGBA{}
+			}
+		}
+		s.facts = append(s.facts, f)
+	}
+	return s, len(list) > 0
+}
+
+const expiryTitle = "Account expiry"
 
 // expirySoon is how near its end a certificate is shown as a problem.
 const expirySoon = 14 * 24 * time.Hour
@@ -345,16 +382,21 @@ func (o *overview) Draw(c *ui.Canvas, rect ui.Rect) {
 		return k.Height(c, h)
 	}
 	// Wide enough: the cards side by side and equally tall, otherwise stacked.
-	two := len(sections) == 2 && rect.W >= c.Cols(760, 76)
-	cw, tallest := w, int32(0)
+	// The expiry card, if any, is above them and takes the whole width.
+	first := 0
+	if sections[0].title == expiryTitle {
+		first = 1
+	}
+	two := len(sections)-first == 2 && rect.W >= c.Cols(760, 76)
+	half, tallest := (w-gapX)/2, int32(0)
 	if two {
-		cw = (w - gapX) / 2
-		tallest = max(height(sections[0]), height(sections[1]))
+		tallest = max(height(sections[first]), height(sections[first+1]))
 	}
 	for i, s := range sections {
-		cx, ch := x, height(s)
-		if two {
-			cx, ch = x+int32(i)*(cw+gapX), tallest
+		cx, cw, ch := x, w, height(s)
+		paired := two && i >= first
+		if paired {
+			cx, cw, ch = x+int32(i-first)*(half+gapX), half, tallest
 		}
 		k := ui.Card{Title: s.title, Image: s.icon}
 		in := k.Draw(c, ui.Rect{X: cx, Y: y, W: cw, H: max(min(ch, rect.Y+rect.H-y), 0)})
@@ -373,7 +415,7 @@ func (o *overview) Draw(c *ui.Canvas, rect ui.Rect) {
 				cy += lineHeight(c)
 				continue
 			}
-			c.Text(f.label, in.X, cy, 14, false, th.Muted)
+			c.Text(c.Ellipsize(f.label, max(labels-c.Cols(8, 1), 0), 14, false), in.X, cy, 14, false, th.Muted)
 			colour := th.Text
 			if f.colour.A > 0 {
 				colour = f.colour
@@ -390,7 +432,7 @@ func (o *overview) Draw(c *ui.Canvas, rect ui.Rect) {
 		if label, do := button(s.title); label != "" && cy+c.Rows(8, 0)+c.RowHeight() <= in.Y+in.H {
 			c.Button(label, in.X, cy+c.Rows(8, 0), 0, do)
 		}
-		if !two {
+		if !paired {
 			y += ch + gapY
 		}
 	}

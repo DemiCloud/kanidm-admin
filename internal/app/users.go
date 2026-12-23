@@ -115,6 +115,7 @@ func (r *Root) userActions(cluster string, e kanidm.Entry) []ui.MenuItem {
 		do("Edit...", r.editAccount),
 		do("Validity...", r.editValidity),
 		do("Add to group...", r.addToGroup),
+		do("Access...", r.access),
 		do("SSH keys...", r.sshKeys),
 		do("POSIX...", r.posix),
 		{Separator: true},

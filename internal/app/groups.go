@@ -17,6 +17,7 @@ func newGroupsPage(r *Root) *listPage {
 	p := newListPage(r, []column{
 		{title: "Name", width: 220, value: attr("name"), edit: "name"},
 		{title: "Members", width: 100, value: func(e kanidm.Entry) string { return strconv.Itoa(len(e.Attrs["member"])) }, edit: "member"},
+		{title: "Privileged", width: 100, value: privilegedFlag},
 		{title: "Description", width: 240, value: attr("description"), edit: "description"},
 		{title: "SPN", width: 260, value: attr("spn")},
 		{title: "Email", width: 220, value: attr("mail"), edit: "mail", hidden: true},
@@ -253,6 +254,9 @@ func (t *tree) node(spn string, above []string) *ui.TreeNode {
 		return n
 	}
 	t.entry[n] = spn
+	if privileged(g) {
+		n.Text += " (privileged)"
+	}
 	switch {
 	case slices.Contains(above, spn):
 		n.Text += " (cycle)"
