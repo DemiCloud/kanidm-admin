@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DemiCloud/DemiBase/webauthn"
 	"github.com/DemiCloud/kanidm-admin/internal/kanidm"
 )
 
@@ -112,7 +113,7 @@ func (k *softKey) register(origin string, options []byte) map[string]any {
 }
 
 // assert is an asserter.
-func (k *softKey) assert(_ context.Context, origin string, options []byte) ([]byte, error) {
+func (k *softKey) assert(_ context.Context, origin string, options []byte, _ webauthn.Prompts) ([]byte, error) {
 	challenge, rpID := k.request(options)
 	data, client := authData(rpID, 0), clientData("webauthn.get", challenge, origin)
 	hash := sha256.Sum256(client)
@@ -143,7 +144,7 @@ func TestCompatPasskey(t *testing.T) {
 	commit()
 
 	for _, privileged := range []bool{false, true} {
-		tok, err := authenticate(ctx, anon, user, "", "", privileged, key.assert)
+		tok, err := authenticate(ctx, anon, user, "", "", privileged, key.assert, webauthn.Prompts{})
 		if err != nil {
 			t.Fatalf("privileged %v: %v", privileged, err)
 		}
@@ -151,12 +152,12 @@ func TestCompatPasskey(t *testing.T) {
 			t.Errorf("session %+v, want write mode %v", s, privileged)
 		}
 	}
-	if _, err := authenticate(ctx, anon, user, "", "", false, nil); err == nil {
+	if _, err := authenticate(ctx, anon, user, "", "", false, nil, webauthn.Prompts{}); err == nil {
 		t.Error("signed in without an authenticator")
 	}
 	other := newSoftKey(t)
 	other.id = key.id // the right credential id, the wrong key
-	if _, err := authenticate(ctx, anon, user, "", "", false, other.assert); err == nil {
+	if _, err := authenticate(ctx, anon, user, "", "", false, other.assert, webauthn.Prompts{}); err == nil {
 		t.Error("signed in with the wrong key")
 	}
 }

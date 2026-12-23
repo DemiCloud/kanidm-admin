@@ -10,19 +10,20 @@ import (
 	"strings"
 	"time"
 
+	"github.com/DemiCloud/DemiBase/webauthn"
 	"github.com/DemiCloud/DemiGlass/ui"
 	"github.com/DemiCloud/kanidm-admin/internal/kanidm"
 )
 
 // asserter signs a WebAuthn request (the server's options) with a passkey or
 // security key and returns the PublicKeyCredential. Nil where the platform
-// offers none.
-type asserter func(ctx context.Context, origin string, options []byte) ([]byte, error)
+// offers none. prompts ask for a key's PIN and touch on Linux.
+type asserter func(ctx context.Context, origin string, options []byte, prompts webauthn.Prompts) ([]byte, error)
 
 // authenticate runs the auth state machine for user. code is the optional
 // one-time code: all digits is a TOTP code, anything else a backup code.
 // With assert, an account with a passkey signs in when the password is empty.
-func authenticate(ctx context.Context, c *kanidm.Client, user, pass, code string, privileged bool, assert asserter) (string, error) {
+func authenticate(ctx context.Context, c *kanidm.Client, user, pass, code string, privileged bool, assert asserter, prompts webauthn.Prompts) (string, error) {
 	a, st, err := c.StartAuth(ctx, user, privileged)
 	if err != nil {
 		return "", err
@@ -73,7 +74,7 @@ func authenticate(ctx context.Context, c *kanidm.Client, user, pass, code string
 		case has(st.Allowed, "password"):
 			st, err = a.Cred(ctx, "password", pass)
 		case assert != nil && has(st.Allowed, "passkey"):
-			signed, e := assert(ctx, c.Origin(), st.Challenges["passkey"])
+			signed, e := assert(ctx, c.Origin(), st.Challenges["passkey"], prompts)
 			if e != nil {
 				return "", e
 			}
@@ -143,9 +144,14 @@ func (r *Root) signIn(title, note string, privileged bool, done func()) {
 		u, p, c := strings.TrimSpace(user.Text), pass.Text, code.Text
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute) // time to touch a key
 		stop = cancel
+		prompts := r.keyPrompts(func(line string) {
+			if busy {
+				form.note = line
+			}
+		})
 		go func() {
 			defer cancel()
-			tok, err := authenticate(ctx, client, u, p, c, privileged, assert)
+			tok, err := authenticate(ctx, client, u, p, c, privileged, assert, prompts)
 			r.app.Post(func() {
 				if cancelled {
 					return

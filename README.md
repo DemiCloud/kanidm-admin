@@ -54,9 +54,10 @@ make windows    # build/kanidm-admin.exe
    `https://idm.example.com`.
 3. Sign in with your username, password and, if enabled, one-time code.
 
-On Windows you can also sign in with a passkey or security key: enter your
-username, choose **Sign in with passkey** and follow the Windows prompt. Passkey
-sign-in is not yet available on Linux.
+You can also sign in with a passkey or security key: enter your username and
+choose **Sign in with passkey**. On Windows, follow the Windows prompt. On Linux
+this needs a FIDO2 USB security key and the FIDO udev rules (systemd 252 or
+later, or `libfido2`); phones and password-manager passkeys do not work there.
 
 **File > Sign out** ends the session on the server and forgets the saved sign-in.
 **File > Disconnect** keeps it, so reconnecting does not ask again.

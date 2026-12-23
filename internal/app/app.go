@@ -65,7 +65,7 @@ func New(connect Connector, cfg *config.Config) *Root {
 	r := &Root{connect: connect, cfg: cfg}
 	r.prefs = r.readState()
 	if webauthn.Available() {
-		r.assert = webauthn.Get
+		r.assert = webauthn.GetWith
 	}
 	return r
 }

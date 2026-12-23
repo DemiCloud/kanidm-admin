@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DemiCloud/DemiBase/webauthn"
 	"github.com/DemiCloud/kanidm-admin/internal/kanidm"
 )
 
@@ -157,7 +158,7 @@ func TestCompatSignIn(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tok, err := authenticate(ctx, anon, user, pass, tt.code(), tt.privileged, nil)
+			tok, err := authenticate(ctx, anon, user, pass, tt.code(), tt.privileged, nil, webauthn.Prompts{})
 			if (err == nil) != tt.ok {
 				t.Fatalf("ok = %v, want %v: %v", err == nil, tt.ok, err)
 			}
