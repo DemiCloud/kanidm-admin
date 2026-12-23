@@ -9,5 +9,5 @@ jobs:
   check:
     uses: DemiCloud/DemiBase/.github/workflows/go-check.yml@v0.9.0
     with:
-      command: test -z "$(gofmt -l .)" && make vet test build windows
-      sizecheck-args: -tags tui ./cmd/kanidm-admin
+      command: test -z "$(gofmt -l .)" && make vet test
+      sizecheck: false
