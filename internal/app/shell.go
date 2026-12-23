@@ -21,8 +21,9 @@ func (r *Root) Start(a *ui.App) {
 	r.overview = &overview{r: r}
 	users, groups := newUsersPage(r), newGroupsPage(r)
 	r.users, r.groups, r.clients = users, groups, newClientsPage(r)
-	r.pages = []*listPage{nil, users, groups, r.clients, newRecyclePage(r)}
-	r.tabs = ui.Tabs{Titles: []string{"Overview", "Users", "Groups", "Clients", "Recycle bin"}}
+	r.syncs = newSyncPage(r)
+	r.pages = []*listPage{nil, users, groups, r.clients, r.syncs, newRecyclePage(r)}
+	r.tabs = ui.Tabs{Titles: []string{"Overview", "Users", "Groups", "Clients", syncTitle, "Recycle bin"}}
 	r.tabs.Pages = []ui.View{r.overview}
 	for _, p := range r.pages[1:] {
 		r.tabs.Pages = append(r.tabs.Pages, p)

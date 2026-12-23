@@ -39,6 +39,7 @@ func TestWrites(t *testing.T) {
 				`{"purged":"gidnumber"},{"purged":"loginshell"},{"purged":"unix_password"}]}}`},
 		{"unix off group", func(c *Client) error { return c.UnixRemove(ctx, Group, "g1") },
 			`POST /v1/raw/modify {"filter":{"eq":["uuid","g1"]},"modlist":{"mods":[{"removed":["class","posixgroup"]},{"purged":"gidnumber"}]}}`},
+		{"delete radius", func(c *Client) error { return c.DeleteRadiusSecret(ctx, "u1") }, `DELETE /v1/person/u1/_radius `},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

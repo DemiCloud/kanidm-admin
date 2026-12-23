@@ -202,6 +202,41 @@ func TestCompat(t *testing.T) {
 		{"delete ssh key", func() error { return c.DeleteSSHKey(ctx, Person, alice, "laptop") }},
 		{"credentials", func() error { _, err := c.Credentials(ctx, alice); return err }},
 		{"reset link", func() error { _, err := c.ResetIntent(ctx, alice, 600); return err }},
+		{"radius secret", func() error {
+			// is compares what who is shown with want.
+			is := func(who *Client, want string) error {
+				got, err := who.RadiusSecret(ctx, alice)
+				if err == nil && got != want {
+					err = errors.New("unexpected secret, or none") // never print it
+				}
+				return err
+			}
+			if err := is(c, ""); err != nil {
+				return err
+			}
+			made, err := c.NewRadiusSecret(ctx, alice)
+			if err != nil || made == "" {
+				return fmt.Errorf("generate: %w", err)
+			}
+			// admin is not shown it, and may not make or delete one.
+			if err := errors.Join(is(c, made), is(admin, "")); err != nil {
+				return err
+			}
+			if _, err := admin.NewRadiusSecret(ctx, alice); err == nil {
+				return errors.New("admin generated one")
+			}
+			if admin.DeleteRadiusSecret(ctx, alice) == nil {
+				return errors.New("admin deleted one")
+			}
+			again, err := c.NewRadiusSecret(ctx, alice)
+			if err != nil || again == made {
+				return fmt.Errorf("regenerate: %w", err)
+			}
+			if err := c.DeleteRadiusSecret(ctx, alice); err != nil {
+				return err
+			}
+			return is(c, "")
+		}},
 		{"create service account", func() error {
 			return c.Create(ctx, ServiceAccount, Attrs{"name": {"bot"}, "displayname": {"Bot"}, "entry_managed_by": {"idm_admins"}})
 		}},
@@ -370,6 +405,86 @@ func TestCompat(t *testing.T) {
 			got, _, err := c.SystemValues(ctx, DeniedName)
 			if err != nil || len(got) != 0 {
 				return fmt.Errorf("denied names %q: %w", got, err)
+			}
+			return nil
+		}},
+		{"sync accounts", func() error {
+			const yield = "sync_yield_authority"
+			var ipa string
+			make := func() (err error) {
+				if err = admin.Create(ctx, SyncAccount, Attrs{"name": {"ipa"}, "description": {"Old directory"}}); err == nil {
+					ipa, err = find(admin.SyncAccounts, "name", "ipa")
+				}
+				return err
+			}
+			if err := c.Create(ctx, SyncAccount, Attrs{"name": {"ipa"}}); !NeedsWrite(err) {
+				return fmt.Errorf("idm_admin create: want a 403, got %v", err)
+			}
+			if err := make(); err != nil {
+				return err
+			}
+			if all, err := c.SyncAccounts(ctx); err != nil || len(all) != 0 {
+				return fmt.Errorf("idm_admin lists %d: %w", len(all), err)
+			}
+			for _, want := range [][]string{{"legalname", "mail"}, nil} {
+				if err := admin.SetSyncYield(ctx, ipa, want); err != nil {
+					return err
+				}
+				if err := holds(admin.SyncAccounts, "ipa", yield, want...); err != nil {
+					return err
+				}
+			}
+			// The app shows whether there is a token by this attribute.
+			tokens := func(want int) error {
+				all, err := admin.SyncAccounts(ctx)
+				if err != nil || len(all) != 1 || len(all[0].Attrs["sync_token_session"]) != want {
+					return fmt.Errorf("want %d token sessions: %v", want, err)
+				}
+				return nil
+			}
+			var issued []string
+			for range 2 { // the second replaces the first
+				token, err := admin.NewSyncToken(ctx, ipa, "compat")
+				if err != nil || token == "" {
+					return fmt.Errorf("token: %w", err)
+				}
+				issued = append(issued, token)
+				if err := tokens(1); err != nil {
+					return err
+				}
+			}
+			for i, token := range issued {
+				tool := *admin
+				tool.token = token
+				if err := tool.do(ctx, "GET", "/scim/v1/Sync", nil, nil); (err == nil) != (i == 1) {
+					return fmt.Errorf("token %d signs in: %v", i+1, err)
+				}
+			}
+			if err := admin.DeleteSyncToken(ctx, ipa); err != nil {
+				return err
+			}
+			if err := tokens(0); err != nil {
+				return err
+			}
+			for name, end := range map[string]func(*Client) error{
+				"finalise":  func(who *Client) error { return who.FinaliseSync(ctx, ipa) },
+				"terminate": func(who *Client) error { return who.TerminateSync(ctx, ipa) },
+			} {
+				if ipa == "" {
+					if err := make(); err != nil {
+						return err
+					}
+				}
+				if err := end(c); !NeedsWrite(err) {
+					return fmt.Errorf("idm_admin %s: want a refusal, got %v", name, err)
+				}
+				if err := end(admin); err != nil {
+					return fmt.Errorf("%s: %w", name, err)
+				}
+				if all, err := admin.SyncAccounts(ctx); err != nil || len(all) != 0 {
+					return fmt.Errorf("after %s: %d left: %w", name, len(all), err)
+				}
+				ipa = ""
 			}
 			return nil
 		}},

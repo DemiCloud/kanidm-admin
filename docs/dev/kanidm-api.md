@@ -43,7 +43,8 @@ Ids in paths are name, SPN or uuid; prefer uuid.
 | OAuth2 clients | `/v1/oauth2` (`/_basic`, `/_public` to create), `/v1/oauth2/{rs}`, `.../_basic_secret`, `.../_scopemap/{group}`, `.../_sup_scopemap/{group}`, `.../_claimmap/...`, `.../_image` |
 | Recycle bin | `/v1/recycle_bin`, `.../{id}`, `.../{id}/_revive` (deleted entries kept up to a week); only `idm_recycle_bin_admins` sees any, for anyone else the list is empty, not a 403 (`admin` is in it, `idm_admin` is not) |
 | System | `/v1/domain` (unused: domain settings are out of scope), `GET /v1/system`, `/v1/system/_attr/{attr}` (denied names, password badlist), `/v1/schema` |
-| Sync | `/v1/sync_account` and friends (FreeIPA/LDAP import) |
+| RADIUS secret | `GET`/`POST`/`DELETE /v1/person/{id}/_radius` (no bodies; `GET` answers a string or `null`, `POST` generates and returns it) |
+| Sync | `GET`/`POST /v1/sync_account`, `.../{id}` (`GET`, `PATCH`), `.../_attr/{attr}`, `.../_sync_token` (`POST` a label, `DELETE`), `GET .../_finalise`, `GET .../_terminate` (FreeIPA/LDAP import) |
 | Raw | `/v1/raw/{create,search,modify,delete}` (generic entries; avoid) |
 
 ## Other facts
@@ -59,6 +60,10 @@ Ids in paths are name, SPN or uuid; prefer uuid.
 Checked by `make compat` (values read back) on 1.11.2 and 1.12.4.
 
 - Login sessions list as `{account_id, session_id, state, issued_at, purpose}`: `issued_at` is unix seconds, `state` is `{"expiresat":N}`, `"neverexpires"` or `"revoked"`, `purpose` is `readonly`, `readwrite` or `privilegecapable`. The token payload carries the same `session_id`. Revoking is a write. Default access controls give a person's sessions to that person only: for anyone else, `idm_admin` included, the list is empty and a revoke is a 404 (service accounts are readable by their admins). A new session is listed shortly after sign-in, not at once. Revoked sessions stay listed as `revoked`.
+- RADIUS secrets (default access controls, 1.12.4): `idm_admin` can read, generate and delete. `admin` reads `null` even when one is set, and gets a 404 on a write.
+- Sync accounts are for `admin` only. `idm_admin` gets an empty list (not a 403), a 403 on create, a 404 on writes, and a 500 with `"notauthorised"` on `_finalise`/`_terminate` (mapped to a 403 in the client). `_finalise` (Kanidm takes over the imported entries) and `_terminate` (deletes them) are `GET`s that change data, remove the sync account and cannot be undone.
+- `_attr/sync_yield_authority`: `PUT` replaces (`[]` clears); `POST` is a 405.
+- Sync token: `sync_token_session` on the entry shows one exists (metadata, never the token). On 1.11.2 a second `POST` is a 400 schema violation; on 1.12.4 it adds another token and the first still works. The client therefore sends `DELETE` before every `POST`.
 - Writes answer 200. A plain `DELETE` sends `[]`.
 - `_attr`: `PUT` replaces, `POST` appends, a plain `DELETE` purges, `DELETE` with values removes those (group, OAuth2 and system; accounts purge the attribute).
 - System lists `badlist_password` and `denied_name`: `GET /v1/system` answers `[{"attrs":{...}}]`, or `[]` for an account that cannot see the entry (`admin`); the per-attribute `GET` answers `null` for that and for an empty list alike. `idm_admins` (through `idm_account_policy_admins`) can read both and change the badlist; `admin` gets a 404 on a write. `DELETE` with values removes only those, matched against the stored (lowercased) form; `DELETE` with `[]` purges the list. Nobody can write `denied_name`: the access control grants it, but the server's protected-entry rule (`server/lib/src/server/access/modify.rs`) allows only `badlist_password` on the system configuration, so it is a 403 (1.11.2, 1.12.4; same rule in master's source).

@@ -16,6 +16,7 @@ const (
 	ServiceAccount = "service_account"
 	Group          = "group"
 	OAuth2         = "oauth2"
+	SyncAccount    = "sync_account"
 )
 
 // Attrs is the attribute map of an entry being created or changed.

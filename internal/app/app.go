@@ -43,6 +43,7 @@ type Root struct {
 	users    *listPage
 	groups   *listPage
 	clients  *listPage
+	syncs    *listPage
 	images   map[string]clientPreview // by hash; UI goroutine only
 
 	mu     sync.Mutex

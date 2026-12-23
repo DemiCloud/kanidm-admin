@@ -37,6 +37,7 @@ type accountDialog struct {
 	attrs                      [][2]string
 
 	groups, creds, keys, sessions *manager // each made when its tab is first shown
+	radius                        *radiusView
 }
 
 // openAccount opens the account. A service account waits for the names its
@@ -96,8 +97,8 @@ func (r *Root) newAccountDialog(cluster string, e kanidm.Entry, all []kanidm.Ent
 	}
 	if d.person() {
 		at := len(d.tabs.Titles) - 1 // before All attributes
-		d.tabs.Titles = slices.Insert(d.tabs.Titles, at, sessionsTitle)
-		d.tabs.Pages = slices.Insert(d.tabs.Pages, at, ui.View(nil))
+		d.tabs.Titles = slices.Insert(d.tabs.Titles, at, radiusTitle, sessionsTitle)
+		d.tabs.Pages = slices.Insert(d.tabs.Pages, at, ui.View(nil), nil)
 	}
 	d.d = &ui.Dialog{Title: d.title(), Body: d, BodySize: ui.Size{W: 680, H: 420}}
 	d.unixButtons()
@@ -134,6 +135,13 @@ func (d *accountDialog) show() {
 	}
 	if d.tabs.Titles[d.tabs.Selected] == sessionsTitle {
 		list(&d.sessions, func() *manager { return d.r.sessions(d.cluster, now) })
+		return
+	}
+	if d.tabs.Titles[d.tabs.Selected] == radiusTitle {
+		if d.radius == nil {
+			d.radius = d.r.radius(d.cluster, now)
+			d.tabs.Pages[d.tabs.Selected] = padded{d.radius}
+		}
 		return
 	}
 	switch d.tabs.Selected {

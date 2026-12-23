@@ -37,6 +37,7 @@ func TestPages(t *testing.T) {
 		"/v1/service_account":                      `[{"attrs":{"uuid":["s1"],"name":["backup"],"displayname":["Backup job"],"spn":["backup@idm.example.com"]}}]`,
 		"/v1/person/p1/_credential/_status":        `{"creds":[{"uuid":"k1","type_":"Password"}]}`,
 		"/v1/person/p1/_attr/ssh_publickey":        `["laptop: ssh-ed25519 AAAAexample alice@example.com"]`,
+		"/v1/person/p1/_radius":                    `"abcde-radius"`,
 		"/v1/service_account/s1/_api_token":        `[{"token_id":"t1","label":"nightly","issued_at":1700000000,"purpose":"readwrite"}]`,
 	}
 	var mu sync.Mutex
@@ -529,6 +530,18 @@ func TestPages(t *testing.T) {
 	s.Key(ui.KeyTab, "ctrl")
 	wait("laptop")
 	shot("sshkeys")
+	s.Key(ui.KeyTab, "ctrl")
+	wait("A RADIUS secret is set.")
+	shot("radius")
+	click("Show secret")
+	wait("RADIUS secret of alice")
+	wait("abcde-radius")
+	shot("radiussecret")
+	clickLast("Close")
+	click("Regenerate")
+	wait("Regenerate RADIUS secret")
+	clickLast("Cancel")
+	s.Frame()
 	s.Key(ui.KeyTab, "ctrl")
 	wait("Issued")
 	s.Key(ui.KeyTab, "ctrl")

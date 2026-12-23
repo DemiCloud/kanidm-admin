@@ -57,6 +57,7 @@ type listPage struct {
 	rows    []kanidm.Entry // what the filters keep
 	loading bool
 	err     string
+	none    string // the summary of an empty load, if it needs explaining
 
 	search ui.Field
 	table  ui.Table
@@ -245,6 +246,8 @@ func (p *listPage) summary() string {
 		return "Loading"
 	case p.err != "":
 		return p.err
+	case len(p.all) == 0 && p.none != "":
+		return p.none
 	}
 	return fmt.Sprintf("%d of %d", p.table.Shown(), len(p.rows))
 }
