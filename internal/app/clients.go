@@ -133,6 +133,15 @@ func (r *Root) scopeMaps(cluster string, e kanidm.Entry, sup bool) *manager {
 	if sup {
 		a = "oauth2_rs_sup_scope_map"
 	}
+	scopesInput := func() *input {
+		return tags("Scopes", "pick or type", knownScopes).help("What the application may ask for. OpenID Connect needs openid; profile, email and groups add those details; other names are the application\x27s own.")
+	}
+	// Setting a group\x27s map replaces it, so an edit needs no removal first.
+	save := func(g string, s []string) {
+		r.record(cluster, "Set scope map", scopeMapChange(uuid, g, sup, func(ctx context.Context, c *kanidm.Client) error {
+			return c.SetScopeMap(ctx, name, g, sup, s)
+		}), nil)
+	}
 	m := r.newManager(cluster, "Add Scope Map", []ui.Column{{Title: "Group", Width: 260}, {Title: "Scopes", Width: 360}},
 		func(ctx context.Context, c *kanidm.Client) ([]item, error) {
 			got, err := clientEntry(ctx, c, uuid)
@@ -145,15 +154,13 @@ func (r *Root) scopeMaps(cluster string, e kanidm.Entry, sup bool) *manager {
 		},
 		func() {
 			group := text("Group", "", "developers").help("Members of this group get the scopes.")
-			scopes := tags("Scopes", "pick or type", knownScopes).help("What the application may ask for. OpenID Connect needs openid; profile, email and groups add those details; other names are the application's own.")
+			scopes := scopesInput()
 			r.form("Set a scope map", "Save", func() string {
 				g, s := group.val(), scopes.multi.Values()
 				if g == "" || len(s) == 0 {
 					return "Group and scopes are required."
 				}
-				r.record(cluster, "Set scope map", scopeMapChange(uuid, g, sup, func(ctx context.Context, c *kanidm.Client) error {
-					return c.SetScopeMap(ctx, name, g, sup, s)
-				}), nil)
+				save(g, s)
 				return ""
 			}, group, scopes)
 		},
@@ -164,6 +171,22 @@ func (r *Root) scopeMaps(cluster string, e kanidm.Entry, sup bool) *manager {
 				}), nil)
 			})
 		})
+	m.onEdit(func(group string) {
+		scopes := scopesInput()
+		for _, it := range m.items {
+			if it.key == group {
+				scopes.multi.SetValues(splitList(it.cols[1]))
+			}
+		}
+		r.form("Scope map for "+group, "Save", func() string {
+			s := scopes.multi.Values()
+			if len(s) == 0 {
+				return "Scopes are required."
+			}
+			save(group, s)
+			return ""
+		}, scopes)
+	})
 	m.table.Chips = func(row, col int) []string {
 		if col != 1 {
 			return nil

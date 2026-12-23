@@ -118,6 +118,18 @@ func TestClientDialogs(t *testing.T) {
 	click("Save")
 	wrote(`POST /v1/oauth2/wiki/_scopemap/developers ["openid","admin"]`)
 
+	// An existing map is edited in place: one write, with no removal.
+	until("the map again", func() bool { return s.Has("staff@idm.example.com") })
+	click("staff@idm.example.com")
+	s.Frame()
+	click("Edit")
+	s.Frame()
+	s.Type("profile ")
+	s.Click(150, 213) // outside, which closes the list
+	s.Frame()
+	click("Save")
+	wrote(`POST /v1/oauth2/wiki/_scopemap/staff@idm.example.com ["openid","email","profile"]`)
+
 	tab("Claim maps")
 	until("the claim map", func() bool { return s.Has("reader") && s.Has("writer") && s.Has("array") })
 

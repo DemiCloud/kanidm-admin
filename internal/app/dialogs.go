@@ -488,6 +488,7 @@ type manager struct {
 	add     func()
 	addName string           // the label of the button for add
 	remove  func(key string) // nil: nothing can be removed
+	edit    func(key string) // nil: nothing can be edited; set with onEdit
 	extra   []button         // after Remove
 
 	removeName string // the label of the button for remove; "" is Remove
@@ -511,6 +512,16 @@ func (m *manager) refresh() {
 	})
 }
 
+// onEdit offers an Edit button, and opens a row on double click or Enter.
+func (m *manager) onEdit(edit func(key string)) {
+	m.edit = edit
+	m.table.OnOpen = func(row int) {
+		if row >= 0 && row < len(m.items) {
+			edit(m.items[row].key)
+		}
+	}
+}
+
 func (m *manager) selected() (string, bool) {
 	if s := m.table.Selected(); len(s) > 0 && s[0] < len(m.items) {
 		return m.items[s[0]].key, true
@@ -530,6 +541,13 @@ func (m *manager) Draw(c *ui.Canvas, rect ui.Rect) {
 	x := rect.X
 	if m.add != nil {
 		x += c.Button(m.addName, x, rect.Y, 0, m.add) + c.Cols(8, 1)
+	}
+	if m.edit != nil {
+		var edit func()
+		if key, ok := m.selected(); ok {
+			edit = func() { m.edit(key) }
+		}
+		x += c.Button("Edit", x, rect.Y, 0, edit) + c.Cols(8, 1)
 	}
 	if m.remove != nil {
 		var remove func()

@@ -202,6 +202,15 @@ func TestCompatUndo(t *testing.T) {
 	mapped := do("set scope map", c, scopeMapChange(notes, "crew", false, func(ctx context.Context, c *kanidm.Client) error {
 		return c.SetScopeMap(ctx, "notes", "crew", false, []string{"profile", "openid"})
 	}))
+	edited := do("edit scope map", c, scopeMapChange(notes, "crew", false, func(ctx context.Context, c *kanidm.Client) error {
+		return c.SetScopeMap(ctx, "notes", "crew", false, []string{"email", "openid"})
+	}))
+	if e, err := clientEntry(ctx, c, notes); err != nil {
+		t.Fatal(err)
+	} else if got := strings.Join(e.Attrs["oauth2_rs_scope_map"], " "); len(e.Attrs["oauth2_rs_scope_map"]) != 1 || !strings.Contains(got, "email") || strings.Contains(got, "profile") {
+		t.Fatalf("scope maps after an edit: %q %v, want the old one replaced", got, err)
+	}
+	undo("edit scope map", c, edited)
 	unmapped := do("remove scope map", c, scopeMapChange(notes, "crew", false, func(ctx context.Context, c *kanidm.Client) error {
 		return c.DeleteScopeMap(ctx, "notes", "crew", false)
 	}))
