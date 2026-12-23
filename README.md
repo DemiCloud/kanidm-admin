@@ -73,6 +73,32 @@ later, or `libfido2`); phones and password-manager passkeys do not work there.
 **File > Sign out** ends the session on the server and forgets the saved sign-in.
 **File > Disconnect** keeps it, so reconnecting does not ask again.
 
+## Testing
+
+kanidm-admin is used to manage a live, multi-node, highly available Kanidm
+cluster. Changes are also covered by automated tests:
+
+- `make test` runs the unit tests against fake servers.
+- `make compat` downloads published Kanidm server images, runs throwaway
+  servers on the loopback interface and exercises sign-in, reads, writes and
+  undo against them. The automated tests never touch a real deployment.
+
+The [compatibility matrix](https://github.com/DemiCloud/kanidm-admin/wiki/Compatibility)
+lists the Kanidm releases tested.
+
+## Security
+
+- TLS certificates are verified; only the `--insecure` flag turns this off.
+- Passwords and one-time codes are never saved.
+- Sessions stay in memory unless **Keep me signed in** is on. They are then
+  encrypted, under a key held by DPAPI (Windows) or the Secret Service keyring
+  (Linux).
+- Write-mode sessions are never saved.
+- No log file or crash report is written.
+
+[Security](https://github.com/DemiCloud/kanidm-admin/wiki/Security) has the
+details and the limits.
+
 ## Documentation
 
 - [User guide](https://github.com/DemiCloud/kanidm-admin/wiki)

@@ -282,13 +282,23 @@ func TestCompat(t *testing.T) {
 		{"client settings", func() error {
 			for _, a := range []string{"oauth2_allow_insecure_client_disable_pkce", "oauth2_consent_prompt_enable",
 				"oauth2_prefer_short_username", "oauth2_strict_redirect_uri", "oauth2_jwt_legacy_crypto_enable"} {
+				missing := false
 				for _, v := range []string{"true", "false"} {
 					if err := c.Patch(ctx, OAuth2, app, Attrs{a: {v}}); err != nil {
+						// 1.8 has no consent setting.
+						if a == "oauth2_consent_prompt_enable" && strings.Contains(err.Error(), "invalidattributename") {
+							t.Log("not supported by this server:", a)
+							missing = true
+							break
+						}
 						return fmt.Errorf("%s=%s: %w", a, v, err)
 					}
 					if err := holds(c.OAuth2Clients, app, a, v); err != nil {
 						return err
 					}
+				}
+				if missing {
+					continue
 				}
 				if err := c.Patch(ctx, OAuth2, app, Attrs{a: {}}); err != nil {
 					return fmt.Errorf("clear %s: %w", a, err)
@@ -396,11 +406,17 @@ func TestCompat(t *testing.T) {
 			}
 			return nil
 		}},
-		{"denied names read only", func() error {
-			// Should this start to work, the app can offer to change them.
+		{"denied names", func() error {
+			// The app shows them read only. Some releases (1.9) accept a change,
+			// later ones answer 403.
 			err := c.AddSystemValues(ctx, DeniedName, "compatname")
-			if !NeedsWrite(err) {
-				return fmt.Errorf("add: want a 403, got %v", err)
+			switch {
+			case err == nil:
+				if err := c.RemoveSystemValues(ctx, DeniedName, "compatname"); err != nil {
+					return fmt.Errorf("remove: %w", err)
+				}
+			case !NeedsWrite(err):
+				return fmt.Errorf("add: want success or a 403, got %w", err)
 			}
 			got, _, err := c.SystemValues(ctx, DeniedName)
 			if err != nil || len(got) != 0 {

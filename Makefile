@@ -57,7 +57,7 @@ screenshots: ## Redraw the README pictures against a dummy server
 	mkdir -p docs/screenshots
 	SCREENSHOT_DIR=$(CURDIR)/docs/screenshots go test -count=1 -tags $(TAGS) -run TestScreenshots ./internal/app
 
-VERSIONS ?= 1.12.4
+VERSIONS ?= 1.12.4 1.11.2 1.10.5 1.9.4 1.8.6
 
 compat: ## Test against throwaway Kanidm servers on loopback (downloads them)
 	scripts/compat.sh $(VERSIONS)

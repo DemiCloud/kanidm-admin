@@ -84,8 +84,13 @@ start() {
 			kill -0 "$pid" 2>/dev/null || exit 1
 			sleep 0.5
 		done
-		"${kanidmd[@]}" scripting recover-account -c /data/server.toml idm_admin >"$data/recover.json"
-		"${kanidmd[@]}" scripting recover-account -c /data/server.toml admin >"$data/recover-admin.json"
+		# Releases before 1.9 have no "scripting" subcommand.
+		recover() {
+			"${kanidmd[@]}" scripting recover-account -c /data/server.toml "$1" ||
+				"${kanidmd[@]}" recover-account -c /data/server.toml -o json "$1"
+		}
+		recover idm_admin >"$data/recover.json"
+		recover admin >"$data/recover-admin.json"
 		touch "$data/ready"
 		wait
 	' compat "$rootfs" "$run" "$port" >"$run/setup.log" 2>&1 &
@@ -101,8 +106,10 @@ start() {
 	fi
 	(
 		umask 077
-		jq -re '.password // .output' "$run/recover.json" >"$run/password"
-		jq -re '.password // .output' "$run/recover-admin.json" >"$run/admin-password"
+		# Older releases print log lines ahead of the JSON.
+		password() { sed -n '/^{/,$p' "$1" | jq -re '.password // .output'; }
+		password "$run/recover.json" >"$run/password" &&
+			password "$run/recover-admin.json" >"$run/admin-password"
 	)
 }
 
@@ -111,7 +118,7 @@ status=0
 for version in "$@"; do
 	echo "== kanidm/server:$version"
 	fetch "$version"
-	start
+	start || { status=1; stop; continue; }
 	KANIDM_COMPAT_URL=https://localhost:$port KANIDM_COMPAT_CA=$run/ca.pem KANIDM_COMPAT_PASSWORD_FILE=$run/password KANIDM_COMPAT_ADMIN_PASSWORD_FILE=$run/admin-password \
 		go test -count=1 -p 1 -tags compat -run '^TestCompat' -v ./internal/kanidm ./internal/app || status=1
 	stop

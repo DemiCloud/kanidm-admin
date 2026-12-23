@@ -1,6 +1,6 @@
 # KanIDM API facts
 
-Verified against the KanIDM docs (`book/src`) and source (`proto`, `server/core/src/https`) at 1.13.0-dev. Re-check against the server version in use; the API is versioned `/v1` but still moves. `make compat` checks the calls against throwaway servers (1.11.2 and 1.12.4 pass; `VERSIONS="..."` picks others). Those releases send no `X-KANIDM-VERSION` on `/status`.
+Verified against the KanIDM docs (`book/src`) and source (`proto`, `server/core/src/https`) at 1.13.0-dev. Re-check against the server version in use; the API is versioned `/v1` but still moves. `make compat` checks the calls against throwaway servers (1.8.6 to 1.12.4 and 1.13.0-dev pass, except that 1.8 has no `oauth2_consent_prompt_enable`; 1.9.4 also accepts changes to `denied_name`; `VERSIONS="..."` picks releases). Those releases send no `X-KANIDM-VERSION` on `/status`.
 
 ## Membership
 
@@ -18,7 +18,7 @@ A person or group entry lists every group it is in under `memberof`, inherited o
 - `POST /v1/auth`, a state machine. Steps: `{"step":{"init":"<name>"}}` or `init2` (`username`, `issue`: `token`|`cookie`, `privileged`), then `{"step":{"begin":"<mech>"}}`, then `{"step":{"cred":{"password":"..."}}}` (also `totp`, `backupcode`, `securitykey`, `passkey`, `anonymous`).
 - The first answer sets the `X-KANIDM-AUTH-SESSION-ID` header; send it on every later step.
 - States: `choose` (mechanisms), `continue` (allowed challenges), `denied`, `success` (the bearer token). Mechanisms: `anonymous`, `password`, `passwordbackupcode`, `passwordmfa` (TOTP), `passwordsecuritykey`, `passkey`, `oauth2trust`.
-- Use the token as `Authorization: Bearer <token>`. `GET /v1/auth/valid` checks it; `POST /v1/logout` ends it.
+- Use the token as `Authorization: Bearer <token>`. `GET /v1/auth/valid` checks it; `GET /v1/logout` ends it.
 - A user token is a compact JWS. Its payload has `expiry` (unix seconds, omitted if none) and `purpose`: `"readonly"` or `{"readwrite":{"expiry":N}}`. Only a non-null `N` in the future means write access; `"expiry":null` is a session that may re-authenticate to write. The app reads it for display and to decide whether a 403 should offer write mode (`session.go`).
 - With `passkey`, `continue` carries `{"passkey": RequestChallengeResponse}` and the answer is `{"cred":{"passkey": PublicKeyCredential}}`; the signed origin must be the server's configured `origin`. On 1.12.4 security keys enrol as passkeys (`passkeyinit`/`passkeyfinish`); there is no `securitykeyinit`.
 - With `passwordbackupcode` the server asks for `backupcode` first; each code works once.
@@ -57,7 +57,7 @@ Ids in paths are name, SPN or uuid; prefer uuid. `/v1/service_account/{id}/_into
 
 ## Write formats
 
-Checked by `make compat` (values read back) on 1.11.2 and 1.12.4.
+Checked by `make compat` (values read back) on 1.9.4 to 1.13.0-dev; 1.8.6 lacks `oauth2_consent_prompt_enable` (400 `invalidattributename`).
 
 - Login sessions list as `{account_id, session_id, state, issued_at, purpose}`: `issued_at` is unix seconds, `state` is `{"expiresat":N}`, `"neverexpires"` or `"revoked"`, `purpose` is `readonly`, `readwrite` or `privilegecapable`. The token payload carries the same `session_id`. Revoking is a write. Default access controls give a person's sessions to that person only: for anyone else, `idm_admin` included, the list is empty and a revoke is a 404 (service accounts are readable by their admins). A new session is listed shortly after sign-in, not at once. Revoked sessions stay listed as `revoked`.
 - RADIUS secrets (default access controls, 1.12.4): `idm_admin` can read, generate and delete. `admin` reads `null` even when one is set, and gets a 404 on a write.
@@ -66,7 +66,7 @@ Checked by `make compat` (values read back) on 1.11.2 and 1.12.4.
 - Sync token: `sync_token_session` on the entry shows one exists (metadata, never the token). On 1.11.2 a second `POST` is a 400 schema violation; on 1.12.4 it adds another token and the first still works. The client therefore sends `DELETE` before every `POST`.
 - Writes answer 200. A plain `DELETE` sends `[]`.
 - `_attr`: `PUT` replaces, `POST` appends, a plain `DELETE` purges, `DELETE` with values removes those (group, OAuth2 and system; accounts purge the attribute).
-- System lists `badlist_password` and `denied_name`: `GET /v1/system` answers `[{"attrs":{...}}]`, or `[]` for an account that cannot see the entry (`admin`); the per-attribute `GET` answers `null` for that and for an empty list alike. `idm_admins` (through `idm_account_policy_admins`) can read both and change the badlist; `admin` gets a 404 on a write. `DELETE` with values removes only those, matched against the stored (lowercased) form; `DELETE` with `[]` purges the list. Nobody can write `denied_name`: the access control grants it, but the server's protected-entry rule (`server/lib/src/server/access/modify.rs`) allows only `badlist_password` on the system configuration, so it is a 403 (1.11.2, 1.12.4; same rule in master's source).
+- System lists `badlist_password` and `denied_name`: `GET /v1/system` answers `[{"attrs":{...}}]`, or `[]` for an account that cannot see the entry (`admin`); the per-attribute `GET` answers `null` for that and for an empty list alike. `idm_admins` (through `idm_account_policy_admins`) can read both and change the badlist; `admin` gets a 404 on a write. `DELETE` with values removes only those, matched against the stored (lowercased) form; `DELETE` with `[]` purges the list. Nobody can write `denied_name` from 1.10 on (1.9.4 accepts it): the access control grants it, but the server's protected-entry rule (`server/lib/src/server/access/modify.rs`) allows only `badlist_password` on the system configuration, so it is a 403 (1.11.2, 1.12.4; same rule in master's source).
 - OAuth2 clients are changed with `PATCH` and addressed by name; there is no per-attribute `GET`.
 - OAuth2 yes/no attributes, when absent: PKCE required (`oauth2_allow_insecure_client_disable_pkce` false) and consent prompt on, both confidential clients only; `oauth2_allow_localhost_redirect` (public only), `oauth2_prefer_short_username` and `oauth2_jwt_legacy_crypto_enable` off. `oauth2_strict_redirect_uri` is ignored by redirect validation (always exact), so it is not offered.
 - Claim maps: `POST`/`DELETE` `_claimmap/{claim}/{group}` sets or removes a group's values; `POST` `_claimmap/{claim}` with `csv`, `ssv` or `array` sets the join, which is per claim. Read back as `claim:group@domain:<join char>:"v1,v2"` (`,`, space or `;`).
