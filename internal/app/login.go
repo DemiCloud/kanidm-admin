@@ -248,6 +248,9 @@ func (r *Root) signOut() {
 // noKeyring warns that "Keep me signed in" cannot be honoured.
 const noKeyring = "No keyring: you stay signed in only until the app closes."
 
+// notSaved says why "Keep me signed in" did not keep this session.
+const notSaved = "This account can make changes as soon as it signs in, so its session is not saved. You will be asked to sign in again next time."
+
 // setToken switches the active client to token. Only a read-only token is
 // cached; one asked for write mode, or able to write now, stays in memory.
 func (r *Root) setToken(token string, write bool) {
@@ -257,7 +260,11 @@ func (r *Root) setToken(token string, write bool) {
 	key, client, cache := r.cacheKey(), r.client, r.cache
 	r.mu.Unlock()
 	s, ok := kanidm.ParseSession(token)
-	if cache != nil && !write && !(ok && s.CanWrite(time.Now())) {
+	switch {
+	case cache == nil || write:
+	case ok && s.CanWrite(time.Now()):
+		r.app.Alert("Sign-in not saved", notSaved)
+	default:
 		_ = cache.Put(key, token)
 	}
 	go func() {

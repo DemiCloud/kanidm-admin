@@ -227,6 +227,9 @@ func TestSetTokenCaching(t *testing.T) {
 			root.cache = newTokenCache(t.TempDir())
 			root.setToken(tt.token, tt.write)
 			s.Frame()
+			if got, want := s.Has("Sign-in not saved"), !tt.write && !tt.cached; got != want {
+				t.Errorf("notice shown = %v, want %v", got, want)
+			}
 			if got := root.cache.Get(root.cacheKey()) == tt.token; got != tt.cached {
 				t.Errorf("cached = %v, want %v", got, tt.cached)
 			}
