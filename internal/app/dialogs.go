@@ -76,6 +76,7 @@ type input struct {
 	field ui.Field
 	sw    *ui.Switch
 	pick  *ui.Combo
+	multi *ui.MultiCombo // several of a list, as chips
 	date  *ui.DatePicker // off while sw is
 	orig  string         // the date as loaded, which keeps its time of day
 }
@@ -199,6 +200,8 @@ type formView struct {
 	first   int    // input that gets focus
 	focused bool
 	buttons []button // under the inputs; a nil do disables one
+	// grow is told the height the rows take, when chips can change it.
+	grow func(h int32)
 }
 
 func (f *formView) Draw(c *ui.Canvas, r ui.Rect) {
@@ -226,6 +229,15 @@ func (f *formView) Draw(c *ui.Canvas, r ui.Rect) {
 		} else if in.sw != nil {
 			c.Label(in.label)
 			in.sw.Draw(c, r.X+lw, y)
+		} else if in.multi != nil {
+			c.Label(in.label)
+			// Before Draw, as for a field.
+			if i == f.first && !f.focused {
+				c.Focus(in.multi)
+				f.focused = true
+			}
+			// More chips than one row holds push the rest down.
+			y += max(in.multi.Draw(c, r.X+lw, y, r.W-lw)-c.RowHeight(), 0)
 		} else if in.pick != nil {
 			c.Label(in.label)
 			// Before Draw, as for a field.
@@ -244,6 +256,9 @@ func (f *formView) Draw(c *ui.Canvas, r ui.Rect) {
 			c.Field(&in.field, r.X+lw, y, r.W-lw)
 		}
 		y += c.RowHeight() + c.Rows(6, 0)
+	}
+	if f.grow != nil {
+		f.grow((y-r.Y)*1000/c.Px(1000) + 1)
 	}
 	x := r.X + lw
 	for _, b := range f.buttons {
@@ -271,7 +286,7 @@ func (f *formView) Event(e ui.Event) bool {
 		return true
 	}
 	for _, in := range f.inputs {
-		if in.sw != nil && in.sw.Event(e) || in.pick != nil && in.pick.Event(e) {
+		if in.sw != nil && in.sw.Event(e) || in.pick != nil && in.pick.Event(e) || in.multi != nil && in.multi.Event(e) {
 			return true
 		}
 	}
@@ -294,6 +309,15 @@ func noteHeight(note string) int32 {
 func (r *Root) form(title, ok string, submit func() string, inputs ...*input) {
 	f := &formView{inputs: inputs}
 	d := &ui.Dialog{Title: title, Body: f, BodySize: ui.Size{W: 560, H: formHeight(len(inputs))}}
+	if slices.ContainsFunc(inputs, func(in *input) bool { return in.multi != nil }) {
+		f.grow = func(h int32) {
+			h = max(h, formHeight(len(inputs))) + noteHeight(f.note)
+			if h != d.BodySize.H {
+				d.BodySize.H = h
+				r.app.Invalidate()
+			}
+		}
+	}
 	d.Right = []ui.DialogButton{
 		{Label: "Cancel", Cancel: true},
 		{Label: ok, Default: true, Keep: true, Do: func() {

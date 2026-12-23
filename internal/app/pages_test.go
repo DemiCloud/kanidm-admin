@@ -41,6 +41,7 @@ func TestPages(t *testing.T) {
 	}
 	var mu sync.Mutex
 	var created, patched, added, described, expiryCleared, expirySet string
+	var joined []string
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/group" {
 			b, _ := io.ReadAll(r.Body)
@@ -75,6 +76,12 @@ func TestPages(t *testing.T) {
 			b, _ := io.ReadAll(r.Body)
 			mu.Lock()
 			described = string(b)
+			mu.Unlock()
+		}
+		if r.Method == http.MethodPost && (r.URL.Path == "/v1/group/developers/_attr/member" || r.URL.Path == "/v1/group/idm_admins/_attr/member") {
+			b, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			joined = append(joined, r.URL.Path+" "+string(b))
 			mu.Unlock()
 		}
 		w.Write([]byte(answers[r.URL.Path]))
@@ -437,6 +444,34 @@ func TestPages(t *testing.T) {
 	s.Key(ui.KeyTab, "ctrl")
 	wait("via ops")
 	shot("persongroups")
+	// Several groups at once, each picked by typing.
+	click("Add to Group")
+	wait("Add alice to groups")
+	s.Type("devel")
+	s.Key(ui.KeyReturn)
+	s.Type("idm")
+	s.Key(ui.KeyReturn)
+	s.Key(ui.KeyEscape) // closes the list, not the dialog
+	s.Frame()
+	shot("addgroups")
+	clickLast("Add")
+	for end := time.Now().Add(5 * time.Second); ; s.Frame() {
+		mu.Lock()
+		got := slices.Clone(joined)
+		mu.Unlock()
+		if len(got) == 2 {
+			want := []string{`/v1/group/developers/_attr/member ["p1"]`, `/v1/group/idm_admins/_attr/member ["p1"]`}
+			if !slices.Equal(got, want) {
+				t.Errorf("joined %q, want %q", got, want)
+			}
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("groups never joined: %q\n%s", got, s.Dump())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	s.Frame()
 	s.Key(ui.KeyTab, "ctrl")
 	wait("Generate Reset Link")
 	wait("Password")

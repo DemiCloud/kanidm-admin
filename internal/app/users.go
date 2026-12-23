@@ -354,18 +354,31 @@ func (r *Root) addToGroup(cluster string, e kanidm.Entry) {
 			}
 		}
 		slices.Sort(names)
-		group := pick("Group", "", "type to filter", names)
-		r.form("Add "+e.Get("name")+" to a group", "Add", func() string {
-			g := group.val()
-			if g == "" {
+		groups := &ui.MultiCombo{Items: names, Placeholder: "type to filter"}
+		r.form("Add "+e.Get("name")+" to groups", "Add", func() string {
+			var chosen []string
+			for _, i := range groups.Chosen() {
+				chosen = append(chosen, names[i])
+			}
+			if len(chosen) == 0 {
 				return "Choose a group."
 			}
-			r.record(cluster, "Add to "+g, attrsChange(kanidm.Group, g, []string{"member"}, func(ctx context.Context, c *kanidm.Client) error {
-				return c.AddAttr(ctx, kanidm.Group, g, "member", e.Get("uuid"))
-			}), nil)
+			r.joinGroups(cluster, e.Get("uuid"), chosen)
 			return ""
-		}, group)
+		}, &input{label: "Groups", multi: groups})
 	})
+}
+
+// joinGroups adds the entry to the groups, one change each so that each can be
+// undone. The first that fails stops the rest.
+func (r *Root) joinGroups(cluster, uuid string, groups []string) {
+	if len(groups) == 0 {
+		return
+	}
+	g := groups[0]
+	r.record(cluster, "Add to "+g, attrsChange(kanidm.Group, g, []string{"member"}, func(ctx context.Context, c *kanidm.Client) error {
+		return c.AddAttr(ctx, kanidm.Group, g, "member", uuid)
+	}), func() { r.joinGroups(cluster, uuid, groups[1:]) })
 }
 
 // sshKeys lists the keys of the account that now returns, as last loaded.
