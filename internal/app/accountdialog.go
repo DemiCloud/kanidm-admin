@@ -364,6 +364,9 @@ func (d *accountDialog) save() {
 			r.app.Toast("Nothing to save")
 		}
 		if remove {
+			// On again, so that Cancel leaves it on. The reload after a
+			// removal turns it off.
+			d.posix.sw.On = true
 			r.saveCell(cluster, e, "posix", "No") // asks first
 		}
 	}

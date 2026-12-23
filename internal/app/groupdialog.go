@@ -214,6 +214,7 @@ func (g *groupDialog) saveDetails() {
 	}
 	switch {
 	case !on && isPosix(e):
+		g.posix.sw.On = true                      // Cancel leaves it on; a removal's reload turns it off
 		g.r.saveCell(g.cluster, e, "posix", "No") // asks first
 	case !changed && !extend:
 		g.r.app.Toast("Nothing to save")

@@ -220,7 +220,7 @@ func (r *Root) saveCell(cluster string, e kanidm.Entry, name, v string) {
 			if kind == kanidm.Person {
 				lost = "Its GID number, login shell and POSIX password are deleted."
 			}
-			r.app.ConfirmDanger("Remove POSIX", "Remove POSIX from "+e.Get("name")+" on "+cluster+"? "+lost, "Remove", func() {
+			r.app.ConfirmDanger("Remove POSIX", "Remove POSIX from "+e.Get("name")+" on "+cluster+"? "+lost+" Undo cannot restore this.", "Remove", func() {
 				r.run(cluster, what, true, func(ctx context.Context, c *kanidm.Client) error {
 					return c.UnixRemove(ctx, kind, id)
 				}, nil)

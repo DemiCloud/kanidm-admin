@@ -26,7 +26,7 @@ func TestPages(t *testing.T) {
 		"/status":  `true`,
 		"/v1/self": `{"youare":{"attrs":{"uuid":["u0"],"spn":["admin@idm.example.com"]}}}`,
 		"/v1/group": `[{"attrs":{"uuid":["g1"],"name":["developers"],"spn":["developers@idm.example.com"],"member":["ops@idm.example.com","alice@idm.example.com"]}},
-			{"attrs":{"uuid":["g2"],"name":["ops"],"spn":["ops@idm.example.com"],"member":["bob@idm.example.com"]}},
+			{"attrs":{"uuid":["g2"],"name":["ops"],"spn":["ops@idm.example.com"],"gidnumber":["70002"],"member":["bob@idm.example.com"]}},
 			{"attrs":{"uuid":["00000000-0000-0000-0000-000000000001"],"name":["idm_admins"],"spn":["idm_admins@idm.example.com"],"memberof":["idm_high_privilege@idm.example.com"]}}]`,
 		"/v1/group/g1/_attr/member": `["alice@idm.example.com","ops@idm.example.com"]`,
 		"/v1/oauth2":                `[{"attrs":{"uuid":["c1"],"name":["wiki"],"displayname":["Team wiki"],"oauth2_rs_scope_map":["developers@idm.example.com: {\"openid\", \"email\"}"]}}]`,
@@ -40,7 +40,7 @@ func TestPages(t *testing.T) {
 		"/v1/service_account/s1/_api_token":        `[{"token_id":"t1","label":"nightly","issued_at":1700000000,"purpose":"readwrite"}]`,
 	}
 	var mu sync.Mutex
-	var created, patched, added, described, expiryCleared, expirySet string
+	var created, patched, added, described, expiryCleared, expirySet, unixRemoved string
 	var joined []string
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/group" {
@@ -72,6 +72,11 @@ func TestPages(t *testing.T) {
 			expirySet = string(b)
 			mu.Unlock()
 		}
+		if r.URL.Path == "/v1/raw/modify" {
+			mu.Lock()
+			unixRemoved = r.URL.Path
+			mu.Unlock()
+		}
 		if r.URL.Path == "/v1/group/g1/_attr/description" && r.Method != http.MethodGet {
 			b, _ := io.ReadAll(r.Body)
 			mu.Lock()
@@ -84,7 +89,13 @@ func TestPages(t *testing.T) {
 			joined = append(joined, r.URL.Path+" "+string(b))
 			mu.Unlock()
 		}
-		w.Write([]byte(answers[r.URL.Path]))
+		body := answers[r.URL.Path]
+		mu.Lock()
+		if unixRemoved != "" && r.URL.Path == "/v1/person" {
+			body = strings.Replace(body, `"gidnumber":["70001"],"loginshell":["/bin/zsh"]`, `"loginshell":[]`, 1)
+		}
+		mu.Unlock()
+		w.Write([]byte(body))
 	}))
 	defer srv.Close()
 
@@ -125,6 +136,19 @@ func TestPages(t *testing.T) {
 		if err := s.ClickText(text); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// clickLast clicks the last such text, which is the one in the top dialog.
+	clickLast := func(text string) {
+		t.Helper()
+		wait(text)
+		all := regexp.MustCompile(`"`+regexp.QuoteMeta(text)+`"@(\d+),(\d+)`).FindAllStringSubmatch(s.Dump(), -1)
+		if all == nil {
+			t.Fatalf("no %q in %s", text, s.Dump())
+		}
+		x, _ := strconv.Atoi(all[len(all)-1][1])
+		y, _ := strconv.Atoi(all[len(all)-1][2])
+		s.Click(int32(x)+4, int32(y)+4)
+		s.Frame()
 	}
 	shot := func(name string) {
 		t.Helper()
@@ -243,6 +267,26 @@ func TestPages(t *testing.T) {
 	wait("Attribute")
 	shot("attributes")
 	click("Close")
+	s.Key(ui.KeyEscape)
+	s.Frame()
+	click("ops")
+	click("Edit")
+	click("Open")
+	wait("Group ops")
+	invoke(ui.RoleSwitch, "POSIX")
+	clickLast("Save")
+	wait("Remove POSIX from ops on test?")
+	clickLast("Cancel")
+	s.Frame()
+	if !posixTabbed() {
+		t.Errorf("no POSIX tab after Cancel:\n%s", s.Tree())
+	}
+	mu.Lock()
+	if unixRemoved != "" {
+		t.Errorf("POSIX removed without confirmation: %s", unixRemoved)
+	}
+	mu.Unlock()
+	clickLast("Close")
 	click("View")
 	click("Group tree")
 	wait("developers")
@@ -341,19 +385,6 @@ func TestPages(t *testing.T) {
 	}
 	shot("readonly")
 
-	// clickLast clicks the last such text, which is the one in the top dialog.
-	clickLast := func(text string) {
-		t.Helper()
-		wait(text)
-		all := regexp.MustCompile(`"`+regexp.QuoteMeta(text)+`"@(\d+),(\d+)`).FindAllStringSubmatch(s.Dump(), -1)
-		if all == nil {
-			t.Fatalf("no %q in %s", text, s.Dump())
-		}
-		x, _ := strconv.Atoi(all[len(all)-1][1])
-		y, _ := strconv.Atoi(all[len(all)-1][2])
-		s.Click(int32(x)+4, int32(y)+4)
-		s.Frame()
-	}
 	// received waits for the server to have been sent something.
 	received := func(what string, v *string) string {
 		t.Helper()
@@ -537,6 +568,32 @@ func TestPages(t *testing.T) {
 	invoke(ui.RoleSwitch, "POSIX")
 	if posixTabbed() {
 		t.Error("the POSIX tab stayed")
+	}
+	// Cancelling the removal leaves the account and the dialog as they were.
+	clickLast("Save")
+	wait("Remove POSIX from erin on test?")
+	shot("posixremove")
+	clickLast("Cancel")
+	s.Frame()
+	if !posixTabbed() {
+		t.Errorf("no POSIX tab after Cancel:\n%s", s.Tree())
+	}
+	mu.Lock()
+	if unixRemoved != "" {
+		t.Errorf("POSIX removed without confirmation: %s", unixRemoved)
+	}
+	mu.Unlock()
+	// Confirmed, the switch goes off with the reload.
+	invoke(ui.RoleSwitch, "POSIX")
+	clickLast("Save")
+	wait("Remove POSIX from erin on test?")
+	clickLast("Remove")
+	received("POSIX removal", &unixRemoved)
+	for end := time.Now().Add(5 * time.Second); posixTabbed(); s.Frame() {
+		if time.Now().After(end) {
+			t.Fatalf("the POSIX tab stayed after removal:\n%s", s.Tree())
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	clickLast("Close")
 	s.Key(ui.KeyEscape)
