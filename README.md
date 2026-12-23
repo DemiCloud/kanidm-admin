@@ -2,8 +2,6 @@
 
 Admin client for [KanIDM](https://github.com/kanidm/kanidm) in a native window or a terminal. Go, no cgo, built on [DemiGlass](https://github.com/DemiCloud/DemiGlass).
 
-> **Rough draft.** The management pages are written but largely untested against a real server.
-
 ![Overview: entry counts, accounts about to expire, the server and the session](docs/screenshots/overview.png)
 
 ![Users: people and service accounts in one searchable table](docs/screenshots/users.png)
