@@ -98,7 +98,7 @@ func (r *Root) menus() []ui.Menu {
 		{Label: "&Edit", Items: r.editMenu()},
 		{Label: "&View", Items: r.viewMenu()},
 		{Label: "&Help", Items: []ui.MenuItem{
-			{Label: "Connection &status...", Do: r.status},
+			{Label: "Connection &status", Do: r.status},
 			{Separator: true},
 			{Label: "&About Kanidm Admin", Do: r.about},
 		}},
@@ -125,9 +125,9 @@ func (r *Root) fileMenu() []ui.MenuItem {
 		{Label: "&Connect", Sub: conn},
 		{Label: "&Disconnect", Disabled: active == "", Do: r.Disconnect},
 		{Separator: true},
-		{Label: "&Add cluster...", Do: func() { r.editCluster("") }},
-		{Label: "&Edit cluster...", Disabled: !known, Do: func() { r.editCluster(active) }},
-		{Label: "&Remove cluster...", Disabled: !known, Do: func() { r.removeCluster(active) }},
+		{Label: "&Add cluster", Do: func() { r.editCluster("") }},
+		{Label: "&Edit cluster", Disabled: !known, Do: func() { r.editCluster(active) }},
+		{Label: "&Remove cluster", Disabled: !known, Do: func() { r.removeCluster(active) }},
 		{Separator: true},
 		{Label: "&Quit", Do: r.app.Quit},
 	}
@@ -138,7 +138,7 @@ func (r *Root) fileMenu() []ui.MenuItem {
 func (r *Root) editMenu() []ui.MenuItem {
 	undo := ui.MenuItem{Label: "&Undo", Shortcut: "Ctrl+Z", Disabled: true}
 	if ch, ok := r.lastChange(); ok {
-		undo = ui.MenuItem{Label: "&Undo " + strings.ReplaceAll(ch.what, "&", "&&") + "...", Shortcut: "Ctrl+Z", Do: r.undo}
+		undo = ui.MenuItem{Label: "&Undo " + strings.ReplaceAll(ch.what, "&", "&&"), Shortcut: "Ctrl+Z", Do: r.undo}
 	}
 	p := r.page()
 	if p == nil {

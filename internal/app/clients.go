@@ -37,8 +37,8 @@ func newClientsPage(r *Root) *listPage {
 	}
 	p.create = func(cluster string) []ui.MenuItem {
 		return []ui.MenuItem{
-			{Label: "Confidential client...", Do: func() { r.newClient(cluster, false) }},
-			{Label: "Public client...", Do: func() { r.newClient(cluster, true) }},
+			{Label: "Confidential client", Do: func() { r.newClient(cluster, false) }},
+			{Label: "Public client", Do: func() { r.newClient(cluster, true) }},
 		}
 	}
 	p.actions = func(cluster string, e kanidm.Entry) []ui.MenuItem {
@@ -46,15 +46,15 @@ func newClientsPage(r *Root) *listPage {
 			return ui.MenuItem{Label: label, Do: func() { fn(cluster, e) }}
 		}
 		items := []ui.MenuItem{
-			do("Edit...", r.editClient),
-			do("Redirect URLs...", r.redirects),
-			do("Scope maps...", func(cl string, e kanidm.Entry) { r.scopeMaps(cl, e, false) }),
-			do("Supplementary scope maps...", func(cl string, e kanidm.Entry) { r.scopeMaps(cl, e, true) }),
+			do("Edit", r.editClient),
+			do("Redirect URLs", r.redirects),
+			do("Scope maps", func(cl string, e kanidm.Entry) { r.scopeMaps(cl, e, false) }),
+			do("Supplementary scope maps", func(cl string, e kanidm.Entry) { r.scopeMaps(cl, e, true) }),
 		}
 		if !isPublic(e) {
-			items = append(items, do("Show secret...", r.showSecret), do("Reset secret...", r.resetSecret))
+			items = append(items, do("Show secret", r.showSecret), do("Reset secret", r.resetSecret))
 		}
-		return append(items, ui.MenuItem{Separator: true}, do("Delete...", r.deleteEntry))
+		return append(items, ui.MenuItem{Separator: true}, do("Delete", r.deleteEntry))
 	}
 	return p
 }
@@ -116,7 +116,7 @@ func clientEntry(ctx context.Context, c *kanidm.Client, uuid string) (kanidm.Ent
 func (r *Root) redirects(cluster string, e kanidm.Entry) {
 	name, uuid := e.Get("name"), e.Get("uuid")
 	const a = "oauth2_rs_origin"
-	r.manage("Redirect URLs of "+name, []ui.Column{{Title: "URL", Width: 600}},
+	r.manage("Redirect URLs of "+name, "Add Redirect URL", []ui.Column{{Title: "URL", Width: 600}},
 		func(ctx context.Context, c *kanidm.Client) ([]item, error) {
 			got, err := clientEntry(ctx, c, uuid)
 			var out []item
@@ -159,7 +159,7 @@ func (r *Root) scopeMaps(cluster string, e kanidm.Entry, sup bool) {
 	if sup {
 		a, title = "oauth2_rs_sup_scope_map", "Supplementary scope maps of "+name
 	}
-	r.manage(title, []ui.Column{{Title: "Group", Width: 260}, {Title: "Scopes", Width: 360}},
+	r.manage(title, "Add Scope Map", []ui.Column{{Title: "Group", Width: 260}, {Title: "Scopes", Width: 360}},
 		func(ctx context.Context, c *kanidm.Client) ([]item, error) {
 			got, err := clientEntry(ctx, c, uuid)
 			var out []item

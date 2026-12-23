@@ -33,7 +33,7 @@ func newRecyclePage(r *Root) *listPage {
 		})
 	}
 	p.actions = func(cluster string, e kanidm.Entry) []ui.MenuItem {
-		return []ui.MenuItem{{Label: "Restore...", Do: func() { revive(cluster, e) }}}
+		return []ui.MenuItem{{Label: "Restore", Do: func() { revive(cluster, e) }}}
 	}
 	return p
 }

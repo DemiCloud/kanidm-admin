@@ -70,12 +70,14 @@ func (r *Root) canWrite(c *kanidm.Client) bool {
 	return r.write
 }
 
-// input is one row of a form: a text field, or a switch.
+// input is one row of a form: a text field, a switch, or a switch with a date.
 type input struct {
 	label string
 	field ui.Field
 	sw    *ui.Switch
 	pick  *ui.Combo
+	date  *ui.DatePicker // off while sw is
+	orig  string         // the date as loaded, which keeps its time of day
 }
 
 func text(label, value, hint string) *input {
@@ -89,6 +91,27 @@ func secretText(label string) *input {
 func toggle(label string, on bool) *input {
 	return &input{label: label, sw: &ui.Switch{On: on}}
 }
+
+// dateInput is a date that can be left out: on names the switch that says it
+// is there, and value is the timestamp it stands for, "" for none.
+func dateInput(label, on, value string) *input {
+	in := &input{label: label, sw: &ui.Switch{Label: on}, date: &ui.DatePicker{}}
+	in.set(value)
+	return in
+}
+
+// dayOf is the local day of a timestamp, or the zero Time.
+func dayOf(s string) time.Time {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return time.Time{}
+	}
+	y, m, d := t.In(time.Local).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.Local)
+}
+
+// missing reports whether a date is switched on with no day chosen.
+func (in *input) missing() bool { return in.date != nil && in.sw.On && in.date.Value.IsZero() }
 
 // unset is the drop-down item that stands for no value.
 const unset = "(unset)"
@@ -121,6 +144,15 @@ func pick(label, value, hint string, options []string) *input {
 }
 
 func (in *input) val() string {
+	if in.date != nil {
+		switch {
+		case !in.sw.On || in.date.Value.IsZero():
+			return ""
+		case in.date.Value.Equal(dayOf(in.orig)):
+			return in.orig // the same day: not to be rewritten
+		}
+		return in.date.Value.Format(time.DateOnly)
+	}
 	if in.pick != nil && in.pick.Editable {
 		return strings.TrimSpace(in.pick.Text())
 	}
@@ -136,6 +168,8 @@ func (in *input) val() string {
 // set replaces what the row holds.
 func (in *input) set(v string) {
 	switch {
+	case in.date != nil:
+		in.orig, in.sw.On, in.date.Value = v, v != "", dayOf(v)
 	case in.pick == nil:
 		in.field.Set(v)
 	case in.pick.Editable:
@@ -164,6 +198,7 @@ type formView struct {
 	warning string // muted, under the note
 	first   int    // input that gets focus
 	focused bool
+	buttons []button // under the inputs; a nil do disables one
 }
 
 func (f *formView) Draw(c *ui.Canvas, r ui.Rect) {
@@ -178,7 +213,17 @@ func (f *formView) Draw(c *ui.Canvas, r ui.Rect) {
 	mid := max(c.RowHeight()-c.LineHeight(14, false), 0) / 2
 	for i, in := range f.inputs {
 		c.Text(in.label, r.X, y+mid, 14, false, th.Text)
-		if in.sw != nil {
+		if in.date != nil {
+			if in.sw.Label == "" {
+				c.Label(in.label) // else the switch is named for what it says
+			}
+			in.sw.Draw(c, r.X+lw, y)
+			in.date.Disabled = !in.sw.On
+			// The pickers line up, whatever the switches say.
+			x := lw + c.Cols(150, 18)
+			c.Label(in.label)
+			in.date.Draw(c, r.X+x, y, min(c.Cols(160, 16), r.W-x))
+		} else if in.sw != nil {
 			c.Label(in.label)
 			in.sw.Draw(c, r.X+lw, y)
 		} else if in.pick != nil {
@@ -200,6 +245,10 @@ func (f *formView) Draw(c *ui.Canvas, r ui.Rect) {
 		}
 		y += c.RowHeight() + c.Rows(6, 0)
 	}
+	x := r.X + lw
+	for _, b := range f.buttons {
+		x += c.Button(b.label, x, y, 0, b.do) + c.Cols(8, 1)
+	}
 	for _, line := range c.Wrap(f.note, r.W, 14) {
 		c.Text(line, r.X, y, 14, false, th.Text)
 		y += c.RowHeight()
@@ -211,6 +260,16 @@ func (f *formView) Draw(c *ui.Canvas, r ui.Rect) {
 }
 
 func (f *formView) Event(e ui.Event) bool {
+	// Every picker sees a click, so that the one left behind stops typing.
+	used := false
+	for _, in := range f.inputs {
+		if in.date != nil && in.date.Event(e) {
+			used = true
+		}
+	}
+	if used {
+		return true
+	}
 	for _, in := range f.inputs {
 		if in.sw != nil && in.sw.Event(e) || in.pick != nil && in.pick.Event(e) {
 			return true
@@ -358,6 +417,7 @@ type manager struct {
 	seq     int // of the newest load; older answers are dropped
 	table   ui.Table
 	add     func()
+	addName string           // the label of the button for add
 	remove  func(key string) // nil: nothing can be removed
 	extra   []button         // after Remove
 }
@@ -397,7 +457,7 @@ func (m *manager) Draw(c *ui.Canvas, rect ui.Rect) {
 	}
 	x := rect.X
 	if m.add != nil {
-		x += c.Button("Add...", x, rect.Y, 0, m.add) + c.Cols(8, 1)
+		x += c.Button(m.addName, x, rect.Y, 0, m.add) + c.Cols(8, 1)
 	}
 	if m.remove != nil {
 		var remove func()
@@ -418,21 +478,21 @@ func (m *manager) Event(e ui.Event) bool { return m.table.Event(e) }
 
 // manage opens a manage dialog. add and remove usually end in r.run, which
 // makes the list reload.
-func (r *Root) manage(title string, columns []ui.Column,
+func (r *Root) manage(title, addName string, columns []ui.Column,
 	load func(ctx context.Context, c *kanidm.Client) ([]item, error),
 	add func(), remove func(key string)) {
 	cluster, _ := r.signedIn()
-	m := r.newManager(cluster, columns, load, add, remove)
+	m := r.newManager(cluster, addName, columns, load, add, remove)
 	d := &ui.Dialog{Title: title, Body: m, BodySize: ui.Size{W: 640, H: 300}}
 	d.Right = []ui.DialogButton{{Label: "Close", Cancel: true}}
 	d.Open(r.app)
 }
 
 // newManager is the body of a manage dialog, which a tab can show too.
-func (r *Root) newManager(cluster string, columns []ui.Column,
+func (r *Root) newManager(cluster, addName string, columns []ui.Column,
 	load func(ctx context.Context, c *kanidm.Client) ([]item, error),
 	add func(), remove func(key string)) *manager {
-	m := &manager{r: r, cluster: cluster, load: load, add: add, remove: remove}
+	m := &manager{r: r, cluster: cluster, load: load, add: add, addName: addName, remove: remove}
 	m.table = ui.Table{
 		Columns: columns,
 		Len:     func() int { return len(m.items) },

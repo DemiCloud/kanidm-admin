@@ -163,7 +163,7 @@ func (o *overview) shown(label string) string {
 	n, ok := o.counts[label]
 	switch {
 	case !ok:
-		return "..."
+		return ""
 	case n.failed:
 		return "unavailable"
 	case o.r.prefs.BuiltIns:
@@ -335,7 +335,7 @@ func (o *overview) Draw(c *ui.Canvas, rect ui.Rect) {
 	switch {
 	case active == "" && len(r.cfg.Clusters) == 0:
 		c.Text("No clusters configured. They are saved to "+r.cfg.Path, x, y, 14, false, th.Text)
-		c.Button("Add cluster...", x, y+c.RowHeight()+c.Rows(8, 0), 0, func() { r.editCluster("") })
+		c.Button("Add cluster", x, y+c.RowHeight()+c.Rows(8, 0), 0, func() { r.editCluster("") })
 		return
 	case active == "":
 		c.Text("Not connected. Use File > Connect.", x, y, 14, false, th.Text)
@@ -363,7 +363,7 @@ func (o *overview) Draw(c *ui.Canvas, rect ui.Rect) {
 	button := func(title string) (string, func()) {
 		switch {
 		case title == "Server" && o.client == nil && st == ready:
-			return "Sign in...", func() { r.login(false, nil) }
+			return "Sign in", func() { r.login(false, nil) }
 		}
 		return "", nil
 	}

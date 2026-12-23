@@ -34,16 +34,16 @@ func newGroupsPage(r *Root) *listPage {
 		return groups, err
 	}
 	p.create = func(cluster string) []ui.MenuItem {
-		return []ui.MenuItem{{Label: "Group...", Do: func() { r.newGroup(cluster) }}}
+		return []ui.MenuItem{{Label: "Group", Do: func() { r.newGroup(cluster) }}}
 	}
 	p.actions = func(cluster string, e kanidm.Entry) []ui.MenuItem {
 		do := func(label string, fn func(string, kanidm.Entry)) ui.MenuItem {
 			return ui.MenuItem{Label: label, Do: func() { fn(cluster, e) }}
 		}
 		return []ui.MenuItem{
-			do("Open...", r.openGroup),
+			do("Open", r.openGroup),
 			{Separator: true},
-			do("Delete...", r.deleteEntry),
+			do("Delete", r.deleteEntry),
 		}
 	}
 	p.open, p.opens = r.openGroup, true
@@ -77,7 +77,7 @@ func (r *Root) newGroupForm(cluster string, all []kanidm.Entry) {
 // memberList is the members of a group, to add to and remove from.
 func (r *Root) memberList(cluster string, e kanidm.Entry) *manager {
 	id, name := e.Get("uuid"), e.Get("name")
-	return r.newManager(cluster, []ui.Column{{Title: "Member", Width: 580}},
+	return r.newManager(cluster, "Add Member", []ui.Column{{Title: "Member", Width: 580}},
 		func(ctx context.Context, c *kanidm.Client) ([]item, error) {
 			members, err := c.Attr(ctx, kanidm.Group, id, "member")
 			var out []item

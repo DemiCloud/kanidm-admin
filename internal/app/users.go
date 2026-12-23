@@ -71,8 +71,8 @@ func newUsersPage(r *Root) *listPage {
 	}
 	p.create = func(cluster string) []ui.MenuItem {
 		return []ui.MenuItem{
-			{Label: "Person...", Do: func() { r.newPerson(cluster) }},
-			{Label: "Service account...", Do: func() { r.newServiceAccount(cluster) }},
+			{Label: "Person", Do: func() { r.newPerson(cluster) }},
+			{Label: "Service account", Do: func() { r.newServiceAccount(cluster) }},
 		}
 	}
 	p.actions = r.userActions
@@ -123,11 +123,11 @@ func (r *Root) userActions(cluster string, e kanidm.Entry) []ui.MenuItem {
 	do := func(label string, fn func(string, kanidm.Entry)) ui.MenuItem {
 		return ui.MenuItem{Label: label, Do: func() { fn(cluster, e) }}
 	}
-	items := []ui.MenuItem{do("Open...", r.openAccount)}
+	items := []ui.MenuItem{do("Open", r.openAccount)}
 	if e.Get(kindAttr) == kanidm.Person {
-		items = append(items, do("Password reset link...", r.resetLink))
+		items = append(items, do("Generate Reset Link", r.resetLink))
 	}
-	return append(items, ui.MenuItem{Separator: true}, do("Delete...", r.deleteEntry))
+	return append(items, ui.MenuItem{Separator: true}, do("Delete", r.deleteEntry))
 }
 
 // changed returns the fields that differ from the entry, as a patch.
@@ -371,7 +371,7 @@ func (r *Root) addToGroup(cluster string, e kanidm.Entry) {
 // sshKeys lists the keys of the account that now returns, as last loaded.
 func (r *Root) sshKeys(cluster string, now func() kanidm.Entry) *manager {
 	kind, id := now().Get(kindAttr), now().Get("uuid")
-	return r.newManager(cluster, []ui.Column{{Title: "Label", Width: 160}, {Title: "Key", Width: 460}},
+	return r.newManager(cluster, "Add SSH Key", []ui.Column{{Title: "Label", Width: 160}, {Title: "Key", Width: 460}},
 		func(ctx context.Context, c *kanidm.Client) ([]item, error) {
 			keys, err := c.Attr(ctx, kind, id, "ssh_publickey")
 			var out []item
@@ -493,7 +493,7 @@ func (r *Root) resetEmail(cluster string, e kanidm.Entry) {
 // credentials lists the types of credential a person has.
 func (r *Root) credentials(cluster string, e kanidm.Entry) *manager {
 	id := e.Get("uuid")
-	return r.newManager(cluster, []ui.Column{{Title: "Credential", Width: 580}},
+	return r.newManager(cluster, "", []ui.Column{{Title: "Credential", Width: 580}},
 		func(ctx context.Context, c *kanidm.Client) ([]item, error) {
 			creds, err := c.Credentials(ctx, id)
 			var out []item
@@ -510,7 +510,7 @@ func unixTime(s int64) string { return time.Unix(s, 0).Format("2006-01-02 15:04"
 func (r *Root) apiTokens(cluster string, now func() kanidm.Entry) *manager {
 	id := now().Get("uuid")
 	cols := []ui.Column{{Title: "Label", Width: 200}, {Title: "Access", Width: 100}, {Title: "Issued", Width: 150}, {Title: "Expires", Width: 150}}
-	return r.newManager(cluster, cols,
+	return r.newManager(cluster, "Add API Token", cols,
 		func(ctx context.Context, c *kanidm.Client) ([]item, error) {
 			tokens, err := c.APITokens(ctx, id)
 			var out []item
@@ -528,12 +528,15 @@ func (r *Root) apiTokens(cluster string, now func() kanidm.Entry) *manager {
 		},
 		func() {
 			label := text("Label", "", "backup host")
-			expiry := text("Expires", "", "YYYY-MM-DD, empty: never")
+			expiry := dateInput("Expires", "", "")
 			write := toggle("Can write", false)
 			r.form("New API token", "Create", func() string {
 				l := label.val()
 				if l == "" {
 					return "A label is required."
+				}
+				if expiry.missing() {
+					return "Choose an expiry date, or switch Expires off."
 				}
 				when, err := parseTime(expiry.val())
 				if err != nil {

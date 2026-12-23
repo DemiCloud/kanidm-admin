@@ -20,7 +20,7 @@ type groupDialog struct {
 	name, desc, mail, manager, gid *input
 	posix                          *input
 	policy                         []*input
-	details, rules                 *formView
+	details, unix, rules           *formView
 	attrs                          [][2]string
 }
 
@@ -37,7 +37,8 @@ func (r *Root) newGroupDialog(cluster string, e kanidm.Entry, all []kanidm.Entry
 	g.manager = managerPick(e.Get("entry_managed_by"), "", all)
 	g.posix = toggle("POSIX", isPosix(e))
 	g.gid = text("GID number", e.Get("gidnumber"), "empty: chosen by the server")
-	g.details = &formView{inputs: []*input{g.name, g.desc, g.mail, g.manager, g.posix, g.gid}}
+	g.details = &formView{inputs: []*input{g.name, g.desc, g.mail, g.manager, g.posix}}
+	g.unix = &formView{inputs: []*input{g.gid}}
 	for _, a := range policy {
 		in := text(a.label, e.Get(a.attr), a.hint+", empty: unset")
 		if a.options != nil {
@@ -53,8 +54,40 @@ func (r *Root) newGroupDialog(cluster string, e kanidm.Entry, all []kanidm.Entry
 		OnChange: func(int) { g.show() },
 	}
 	g.d = &ui.Dialog{Title: "Group " + e.Get("name"), Body: g, BodySize: ui.Size{W: 640, H: 360}}
+	posixTab(&g.tabs, g.posix.sw.On, padded{g.unix})
 	g.show()
 	g.d.Open(r.app)
+}
+
+// posixTitle is the tab an account or group has while POSIX is on.
+const posixTitle = "POSIX"
+
+// posixTab adds or takes away that tab, before the last one, so that the tabs
+// in front keep their places. It reports whether another tab became current.
+func posixTab(t *ui.Tabs, on bool, page ui.View) bool {
+	at := slices.Index(t.Titles, posixTitle)
+	if on == (at >= 0) {
+		return false
+	}
+	was := t.Titles[t.Selected]
+	if on {
+		at = len(t.Titles) - 1
+		t.Titles = slices.Insert(t.Titles, at, posixTitle)
+		t.Pages = slices.Insert(t.Pages, at, page)
+		if t.Selected >= at {
+			t.Selected++
+		}
+	} else {
+		t.Titles = slices.Delete(t.Titles, at, at+1)
+		t.Pages = slices.Delete(t.Pages, at, at+1)
+		switch {
+		case was == posixTitle:
+			t.Selected = 0 // back to where the switch is
+		case t.Selected > at:
+			t.Selected--
+		}
+	}
+	return t.Titles[t.Selected] != was
 }
 
 // attrTable lists every attribute value of the entry a dialog shows.
@@ -84,13 +117,13 @@ func (p padded) Event(e ui.Event) bool { return p.v.Event(e) }
 
 // show sets up the tab that was chosen: its buttons and focus.
 func (g *groupDialog) show() {
-	g.details.focused, g.rules.focused = false, false
+	g.details.focused, g.unix.focused, g.rules.focused = false, false, false
 	g.d.Right = []ui.DialogButton{{Label: "Close", Cancel: true}}
 	var save func()
-	switch g.tabs.Selected {
-	case 0:
+	switch g.tabs.Titles[g.tabs.Selected] {
+	case "Details", posixTitle:
 		save = g.saveDetails
-	case 2:
+	case "Policy":
 		save = g.savePolicy
 	default:
 		return
@@ -135,6 +168,9 @@ func (g *groupDialog) sync() {
 // Draw implements ui.View.
 func (g *groupDialog) Draw(c *ui.Canvas, r ui.Rect) {
 	g.sync()
+	if posixTab(&g.tabs, g.posix.sw.On, padded{g.unix}) {
+		g.show()
+	}
 	g.tabs.Draw(c, r)
 }
 

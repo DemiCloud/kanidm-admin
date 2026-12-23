@@ -31,7 +31,7 @@ type accountDialog struct {
 	name, display, mail, other *input // other: legal name or managed by
 	from, expires              *input
 	posix, gid, shell          *input
-	details                    *formView
+	details, unix              *formView
 	attrs                      [][2]string
 
 	groups, creds, keys *manager // each made when its tab is first shown
@@ -74,13 +74,14 @@ func (r *Root) newAccountDialog(cluster string, e kanidm.Entry, all []kanidm.Ent
 	} else {
 		d.other = managerPick(e.Get(managedBy), "", all)
 	}
-	d.from = text("Valid from", e.Get("account_valid_from"), "YYYY-MM-DD, empty: always")
-	d.expires = text("Expires", e.Get("account_expire"), "YYYY-MM-DD, empty: never")
+	d.from = dateInput("Valid from", "Starts later", e.Get("account_valid_from"))
+	d.expires = dateInput("Expires", "", e.Get("account_expire"))
 	d.posix = toggle("POSIX", isPosix(e))
 	d.lockPosix()
 	d.gid = text("GID number", e.Get("gidnumber"), "empty: chosen by the server")
 	d.shell = suggest("Login shell", e.Get("loginshell"), "/bin/bash", shells)
-	d.details = &formView{inputs: []*input{d.name, d.display, d.mail, d.other, d.from, d.expires, d.posix, d.gid, d.shell}}
+	d.details = &formView{inputs: []*input{d.name, d.display, d.mail, d.other, d.from, d.expires, d.posix}}
+	d.unix = &formView{inputs: []*input{d.gid, d.shell}}
 
 	credentials := "Credentials"
 	if !d.person() {
@@ -92,6 +93,8 @@ func (r *Root) newAccountDialog(cluster string, e kanidm.Entry, all []kanidm.Ent
 		OnChange: func(int) { d.show() },
 	}
 	d.d = &ui.Dialog{Title: d.title(), Body: d, BodySize: ui.Size{W: 680, H: 420}}
+	d.unixButtons()
+	posixTab(&d.tabs, d.posix.sw.On, padded{d.unix})
 	d.show()
 	d.d.Open(r.app)
 }
@@ -108,7 +111,7 @@ func (d *accountDialog) lockPosix() {
 // show sets up the tab that was chosen. A list is made, and so loaded, only
 // once its tab is shown.
 func (d *accountDialog) show() {
-	d.details.focused = false
+	d.details.focused, d.unix.focused = false, false
 	d.d.Right = []ui.DialogButton{{Label: "Close", Cancel: true}}
 	list := func(m **manager, build func() *manager) {
 		if *m == nil {
@@ -117,9 +120,14 @@ func (d *accountDialog) show() {
 		}
 	}
 	now := func() kanidm.Entry { return d.entry }
+	save := ui.DialogButton{Label: "Save", Default: true, Keep: true, Do: d.save}
+	if d.tabs.Titles[d.tabs.Selected] == posixTitle {
+		d.d.Right = append(d.d.Right, save)
+		return
+	}
 	switch d.tabs.Selected {
 	case tabDetails:
-		d.d.Right = append(d.d.Right, ui.DialogButton{Label: "Save", Default: true, Keep: true, Do: d.save})
+		d.d.Right = append(d.d.Right, save)
 	case tabGroups:
 		list(&d.groups, d.groupList)
 	case tabCredentials:
@@ -130,7 +138,7 @@ func (d *accountDialog) show() {
 				return m
 			}
 			m := d.r.apiTokens(d.cluster, now)
-			m.extra = []button{{"Generate password...", func() { d.r.generatePassword(d.cluster, d.entry) }}}
+			m.extra = []button{{"Generate Password", func() { d.r.generatePassword(d.cluster, d.entry) }}}
 			return m
 		})
 	case tabSSHKeys:
@@ -139,14 +147,22 @@ func (d *accountDialog) show() {
 }
 
 func (d *accountDialog) credentialButtons() []button {
-	b := []button{
-		{"Reset link...", func() { d.r.resetLink(d.cluster, d.entry) }},
-		{"Email reset link...", func() { d.r.resetEmail(d.cluster, d.entry) }},
+	return []button{
+		{"Generate Reset Link", func() { d.r.resetLink(d.cluster, d.entry) }},
+		{"Email Reset Link", func() { d.r.resetEmail(d.cluster, d.entry) }},
 	}
+}
+
+// unixButtons offers a person's POSIX password, once POSIX is saved.
+func (d *accountDialog) unixButtons() {
+	if !d.person() {
+		return
+	}
+	var do func()
 	if isPosix(d.entry) {
-		b = append(b, button{"POSIX password...", func() { d.r.unixPassword(d.cluster, d.entry) }})
+		do = func() { d.r.unixPassword(d.cluster, d.entry) }
 	}
-	return b
+	d.unix.buttons = []button{{"POSIX password", do}}
 }
 
 // groupLoad lists the groups of e, which the goroutine gets as it was.
@@ -166,7 +182,7 @@ func groupLoad(e kanidm.Entry) func(context.Context, *kanidm.Client) ([]item, er
 
 func (d *accountDialog) groupList() *manager {
 	cols := []ui.Column{{Title: "Group", Width: 240}, {Title: "How", Width: 300}, {Title: "Privileged", Width: 90}}
-	return d.r.newManager(d.cluster, cols, groupLoad(d.entry),
+	return d.r.newManager(d.cluster, "Add to Group", cols, groupLoad(d.entry),
 		func() { d.r.addToGroup(d.cluster, d.entry) }, nil)
 }
 
@@ -216,7 +232,7 @@ func (d *accountDialog) sync() {
 	follow(d.shell, "loginshell")
 	// The server may write a date another way than it was typed.
 	date := func(in *input, attr string) {
-		if sameTime(in.val(), old.Get(attr)) || sameTime(in.val(), now.Get(attr)) {
+		if !in.missing() && (sameTime(in.val(), old.Get(attr)) || sameTime(in.val(), now.Get(attr))) {
 			in.set(now.Get(attr))
 		}
 	}
@@ -226,18 +242,19 @@ func (d *accountDialog) sync() {
 		d.posix.sw.On = isPosix(now)
 	}
 	d.lockPosix()
+	d.unixButtons()
 	if d.groups != nil {
 		d.groups.load = groupLoad(now)
 		d.groups.refresh()
-	}
-	if d.creds != nil && d.person() {
-		d.creds.extra = d.credentialButtons()
 	}
 }
 
 // Draw implements ui.View.
 func (d *accountDialog) Draw(c *ui.Canvas, r ui.Rect) {
 	d.sync()
+	if posixTab(&d.tabs, d.posix.sw.On, padded{d.unix}) {
+		d.show()
+	}
 	d.tabs.Draw(c, r)
 }
 
@@ -260,6 +277,12 @@ func (d *accountDialog) save() {
 
 	set := map[string]string{} // written one attribute at a time
 	var warnings []string
+	for _, in := range []*input{d.from, d.expires} {
+		if in.missing() {
+			fail("Choose a date for " + in.label + ", or switch it off.")
+			return
+		}
+	}
 	for _, f := range []struct {
 		in           *input
 		attr, effect string
@@ -307,9 +330,6 @@ func (d *accountDialog) save() {
 		if !was && !d.person() {
 			warnings = append(warnings, "POSIX cannot be disabled again on a service account.")
 		}
-	case !was && (d.gid.val() != "" || shell != ""):
-		fail("Switch POSIX on to set a GID number or login shell.")
-		return
 	}
 	remove := was && !on
 

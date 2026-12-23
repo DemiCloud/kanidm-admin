@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -28,7 +30,8 @@ func TestPages(t *testing.T) {
 			{"attrs":{"uuid":["00000000-0000-0000-0000-000000000001"],"name":["idm_admins"],"spn":["idm_admins@idm.example.com"],"memberof":["idm_high_privilege@idm.example.com"]}}]`,
 		"/v1/group/g1/_attr/member": `["alice@idm.example.com","ops@idm.example.com"]`,
 		"/v1/oauth2":                `[{"attrs":{"uuid":["c1"],"name":["wiki"],"displayname":["Team wiki"],"oauth2_rs_scope_map":["developers@idm.example.com: {\"openid\", \"email\"}"]}}]`,
-		"/v1/person":                `[{"attrs":{"uuid":["p1"],"name":["alice"],"displayname":["Alice"],"spn":["alice@idm.example.com"],"account_expire":["2020-01-02T00:00:00Z"],"directmemberof":["ops@idm.example.com"],"memberof":["ops@idm.example.com","developers@idm.example.com"]}}]`,
+		"/v1/person": `[{"attrs":{"uuid":["p1"],"name":["alice"],"displayname":["Alice"],"spn":["alice@idm.example.com"],"account_expire":["2020-01-02T00:00:00Z"],"directmemberof":["ops@idm.example.com"],"memberof":["ops@idm.example.com","developers@idm.example.com"]}},
+			{"attrs":{"uuid":["p2"],"name":["erin"],"displayname":["Erin"],"spn":["erin@idm.example.com"],"gidnumber":["70001"],"loginshell":["/bin/zsh"]}}]`,
 		"/v1/person/p1/_credential/_update_intent": `{"token":"abcde-fghij-klmno-pqrst","expiry_time":1798761600}`,
 		"/v1/recycle_bin":                          `[{"attrs":{"uuid":["d1"],"name":["carol"],"class":["person"]}}]`,
 		"/v1/service_account":                      `[{"attrs":{"uuid":["s1"],"name":["backup"],"displayname":["Backup job"],"spn":["backup@idm.example.com"]}}]`,
@@ -37,7 +40,7 @@ func TestPages(t *testing.T) {
 		"/v1/service_account/s1/_api_token":        `[{"token_id":"t1","label":"nightly","issued_at":1700000000,"purpose":"readwrite"}]`,
 	}
 	var mu sync.Mutex
-	var created, patched, added, described, expiryCleared string
+	var created, patched, added, described, expiryCleared, expirySet string
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/group" {
 			b, _ := io.ReadAll(r.Body)
@@ -60,6 +63,12 @@ func TestPages(t *testing.T) {
 		if r.Method == http.MethodDelete && r.URL.Path == "/v1/person/p1/_attr/account_expire" {
 			mu.Lock()
 			expiryCleared = r.Method
+			mu.Unlock()
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodDelete && r.URL.Path == "/v1/person/p1/_attr/account_expire" {
+			b, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			expirySet = string(b)
 			mu.Unlock()
 		}
 		if r.URL.Path == "/v1/group/g1/_attr/description" && r.Method != http.MethodGet {
@@ -144,9 +153,32 @@ func TestPages(t *testing.T) {
 	click("developers")
 	shot("groups")
 	click("Edit")
-	click("Open...")
+	click("Open")
 	wait("Group developers")
 	shot("groupdetails")
+	posixTabbed := func() bool {
+		_, ok := s.FindNode(ui.RoleTab, "POSIX")
+		return ok
+	}
+	invoke := func(role ui.Role, name string) {
+		t.Helper()
+		if err := s.Invoke(role, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if posixTabbed() {
+		t.Error("a POSIX tab without POSIX")
+	}
+	invoke(ui.RoleSwitch, "POSIX")
+	invoke(ui.RoleTab, "POSIX")
+	wait("GID number")
+	wait("Save")
+	shot("grouposix")
+	invoke(ui.RoleTab, "Details")
+	invoke(ui.RoleSwitch, "POSIX")
+	if posixTabbed() {
+		t.Error("the POSIX tab stayed")
+	}
 	s.Key(ui.KeyTab)
 	s.Type("builds things")
 	click("Save") // stays open
@@ -168,7 +200,7 @@ func TestPages(t *testing.T) {
 	s.Key(ui.KeyTab, "ctrl")
 	wait("alice@idm.example.com")
 	shot("members")
-	click("Add...")
+	click("Add Member")
 	wait("Add a member to developers")
 	wait("type to filter")
 	s.Type("idm")
@@ -211,7 +243,7 @@ func TestPages(t *testing.T) {
 
 	click("Edit")
 	click("New")
-	click("Group...")
+	click("Group")
 	wait("unset: server default") // opens once the names are loaded
 	shot("newgroup")
 	s.Type("testers")
@@ -236,7 +268,7 @@ func TestPages(t *testing.T) {
 	click("wiki")
 	shot("clients")
 	click("Edit")
-	click("Scope maps...")
+	click("Scope maps")
 	wait("openid, email")
 	shot("scopemaps")
 	click("Close")
@@ -336,20 +368,60 @@ func TestPages(t *testing.T) {
 	mu.Unlock()
 	click("alice")
 	click("Edit")
-	click("Open...")
+	click("Open")
 	wait("Person alice")
 	shot("persondetails")
-	s.Key(ui.KeyTab) // display name
+	// Off and on again keeps the day, so the time of day is not rewritten.
+	invoke(ui.RoleSwitch, "Expires")
+	shot("expiryoff")
+	invoke(ui.RoleSwitch, "Expires")
+	invoke(ui.RoleSwitch, "Starts later")
+	clickLast("Save")
+	wait("Choose a date for Valid from")
+	shot("nodate")
+	clickLast("OK")
+	invoke(ui.RoleSwitch, "Starts later")
+	s.Key(ui.KeyTab) // wherever focus is, the name field is clicked next
+	clickLast("Alice")
 	s.Key(ui.KeyA, "ctrl")
 	s.Type("Alice L")
 	clickLast("Save")
 	if got, want := received("detail", &patched), `{"attrs":{"displayname":["Alice L"]}}`; got != want {
 		t.Errorf("patched %s, want %s", got, want)
 	}
-	clickLast("2020-01-02T00:00:00Z")
-	s.Key(ui.KeyA, "ctrl")
-	s.Key(ui.KeyBackspace)
+	for range 10 {
+		time.Sleep(10 * time.Millisecond)
+		s.Frame()
+	}
+	mu.Lock()
+	if expirySet != "" || expiryCleared != "" {
+		t.Errorf("an unchanged date was written: %q %q", expirySet, expiryCleared)
+	}
+	mu.Unlock()
+
+	// A typed day is saved by a click on Save, with nothing else first.
+	date := func() {
+		t.Helper()
+		for _, n := range s.Nodes() {
+			if n.Role == ui.RoleEdit && strings.HasPrefix(n.Value, "20") && len(n.Value) == 10 {
+				s.Click(n.R.X+4, n.R.Y+4)
+				return
+			}
+		}
+		t.Fatalf("no date:\n%s", s.Tree())
+	}
+	date()
+	shot("calendar")
+	s.Type("20300115")
+	s.Key(ui.KeyReturn)
+	clickLast("Save")
+	day := time.Date(2030, 1, 15, 0, 0, 0, 0, time.Local).Format(time.RFC3339)
+	if got, want := received("new expiry", &expirySet), `["`+day+`"]`; got != want {
+		t.Errorf("expiry %s, want %s", got, want)
+	}
 	s.Frame()
+
+	invoke(ui.RoleSwitch, "Expires")
 	clickLast("Save")
 	wait("never expires")
 	shot("clearexpiry")
@@ -366,7 +438,7 @@ func TestPages(t *testing.T) {
 	wait("via ops")
 	shot("persongroups")
 	s.Key(ui.KeyTab, "ctrl")
-	wait("Reset link...")
+	wait("Generate Reset Link")
 	wait("Password")
 	shot("credentials")
 	s.Key(ui.KeyTab, "ctrl")
@@ -381,7 +453,7 @@ func TestPages(t *testing.T) {
 	s.Frame()
 	click("backup")
 	click("Edit")
-	click("Open...")
+	click("Open")
 	wait("Service account backup")
 	wait("Managed by")
 	shot("servicedetails")
@@ -389,15 +461,45 @@ func TestPages(t *testing.T) {
 	s.Frame()
 	s.Key(ui.KeyTab, "ctrl")
 	wait("nightly")
-	wait("Generate password...")
+	click("Add API Token")
+	wait("New API token")
+	s.Type("ci")
+	invoke(ui.RoleSwitch, "Expires")
+	shot("newtoken")
+	clickLast("Create")
+	wait("Choose an expiry date")
+	clickLast("Cancel")
+	wait("Generate Password")
 	shot("apitokens")
+	clickLast("Close")
+	s.Key(ui.KeyEscape)
+	s.Frame()
+
+	click("erin")
+	click("Edit")
+	click("Open")
+	wait("Person erin")
+	if !posixTabbed() {
+		t.Fatalf("no POSIX tab:\n%s", s.Tree())
+	}
+	invoke(ui.RoleTab, "POSIX")
+	wait("Login shell")
+	wait("POSIX password")
+	shot("posixtab")
+	invoke(ui.RoleTab, "All attributes")
+	wait("Attribute")
+	invoke(ui.RoleTab, "Details")
+	invoke(ui.RoleSwitch, "POSIX")
+	if posixTabbed() {
+		t.Error("the POSIX tab stayed")
+	}
 	clickLast("Close")
 	s.Key(ui.KeyEscape)
 	s.Frame()
 
 	click("alice")
 	click("Edit")
-	click("Password reset link...")
+	click("Generate Reset Link")
 	click("Create")
 	wait("Copy link")
 	s.Frame() // the dialog takes the QR code's size from the frame before
@@ -410,7 +512,7 @@ func TestPages(t *testing.T) {
 	tab("Recycle bin")
 	click("carol")
 	click("Edit")
-	click("Details...")
+	click("Details")
 	shot("details")
 	click("Close")
 	shot("recycle")
@@ -421,12 +523,12 @@ func TestPages(t *testing.T) {
 	shot("viewmenu")
 	s.Key(ui.KeyEscape)
 	click("File")
-	click("Add cluster...")
+	click("Add cluster")
 	wait("Node URLs")
 	shot("addcluster")
 	click("Cancel")
 	click("Help")
-	click("Connection status...")
+	click("Connection status")
 	wait("Answering")
 	shot("status")
 	click("OK")
@@ -456,5 +558,40 @@ func TestPages(t *testing.T) {
 		if c.Title == "UUID" && c.Hidden {
 			t.Error("shown column is hidden again")
 		}
+	}
+}
+
+func TestPosixTab(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		from     string // the current tab
+		on       bool
+		had      bool
+		titles   string
+		now      string
+		switched bool
+	}{
+		{"added", "Details", true, false, "Details,Groups,POSIX,All", "Details", false},
+		{"added before the current", "All", true, false, "Details,Groups,POSIX,All", "All", false},
+		{"already there", "POSIX", true, true, "Details,Groups,POSIX,All", "POSIX", false},
+		{"removed after the current", "Groups", false, true, "Details,Groups,All", "Groups", false},
+		{"removed before the current", "All", false, true, "Details,Groups,All", "All", false},
+		{"removed while current", "POSIX", false, true, "Details,Groups,All", "Details", true},
+		{"never there", "Groups", false, false, "Details,Groups,All", "Groups", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tabs := ui.Tabs{Titles: []string{"Details", "Groups", "All"}, Pages: make([]ui.View, 3)}
+			if tc.had {
+				posixTab(&tabs, true, nil)
+			}
+			tabs.Selected = slices.Index(tabs.Titles, tc.from)
+			switched := posixTab(&tabs, tc.on, nil)
+			if got := strings.Join(tabs.Titles, ","); got != tc.titles || len(tabs.Pages) != len(tabs.Titles) {
+				t.Errorf("titles %s with %d pages, want %s", got, len(tabs.Pages), tc.titles)
+			}
+			if got := tabs.Titles[tabs.Selected]; got != tc.now || switched != tc.switched {
+				t.Errorf("on %s (switched %v), want %s (%v)", got, switched, tc.now, tc.switched)
+			}
+		})
 	}
 }

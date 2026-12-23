@@ -125,7 +125,7 @@ func (p *listPage) newItems() []ui.MenuItem {
 func (p *listPage) entryMenu(cluster string, e kanidm.Entry) []ui.MenuItem {
 	var items []ui.MenuItem
 	if !p.opens {
-		items = []ui.MenuItem{{Label: "Details...", Do: func() { p.details(e) }}}
+		items = []ui.MenuItem{{Label: "Details", Do: func() { p.details(e) }}}
 	}
 	if p.actions != nil && p.client != nil {
 		if len(items) > 0 {
@@ -239,7 +239,7 @@ func (p *listPage) summary() string {
 	case p.client == nil:
 		return "Not signed in"
 	case p.loading:
-		return "Loading..."
+		return "Loading"
 	case p.err != "":
 		return p.err
 	}
