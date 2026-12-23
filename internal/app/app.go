@@ -51,6 +51,8 @@ type Root struct {
 	cache  *tokenCache
 	gen    int // bumped after a change, so pages reload; UI goroutine only
 
+	history []*change // for undo; UI goroutine only
+
 	prefs prefs // UI goroutine only
 	saved prefs // as last read or written
 }

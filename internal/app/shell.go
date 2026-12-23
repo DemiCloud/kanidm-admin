@@ -72,7 +72,14 @@ func (r *Root) Event(e ui.Event) bool {
 		r.refresh()
 		return true
 	}
-	return r.tabs.Event(e)
+	if r.tabs.Event(e) {
+		return true
+	}
+	if e.Kind == ui.EventKey && e.Ctrl && e.Key == ui.KeyZ {
+		r.undo()
+		return true
+	}
+	return false
 }
 
 // refresh reloads the selected tab.
@@ -129,12 +136,18 @@ func (r *Root) fileMenu() []ui.MenuItem {
 // editMenu offers what can be done on the selected tab: create, and act on the
 // selected entry.
 func (r *Root) editMenu() []ui.MenuItem {
+	undo := ui.MenuItem{Label: "&Undo", Shortcut: "Ctrl+Z", Disabled: true}
+	if ch, ok := r.lastChange(); ok {
+		undo = ui.MenuItem{Label: "&Undo " + strings.ReplaceAll(ch.what, "&", "&&") + "...", Shortcut: "Ctrl+Z", Do: r.undo}
+	}
 	p := r.page()
 	if p == nil {
-		return []ui.MenuItem{{Label: "Nothing to edit", Disabled: true}}
+		return []ui.MenuItem{undo}
 	}
 	create := p.newItems()
 	items := []ui.MenuItem{
+		undo,
+		{Separator: true},
 		{Label: "&New", Disabled: create == nil, Sub: create},
 		{Label: "&Find", Do: func() { p.find = true }},
 		{Separator: true},

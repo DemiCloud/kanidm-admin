@@ -1,0 +1,298 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+
+	"github.com/DemiCloud/kanidm-admin/internal/kanidm"
+)
+
+// The undo history lives in memory and ends with the app. Passwords, secrets,
+// tokens and POSIX settings cannot be restored, so changes to them are not in
+// it.
+
+const historyLimit = 50
+
+var errChangedSince = errors.New("it has been changed since; nothing was undone")
+
+// change is one write that can be reversed.
+type change struct {
+	cluster, what string
+	back          call
+}
+
+// reversible makes a write and returns how to reverse it, or nil when it
+// cannot tell.
+type reversible func(ctx context.Context, c *kanidm.Client) (back call, err error)
+
+// record runs a change like run, and adds it to the undo history.
+func (r *Root) record(cluster, what string, do reversible, done func()) {
+	var back call
+	r.run(cluster, what, true, func(ctx context.Context, c *kanidm.Client) (err error) {
+		back, err = do(ctx, c)
+		return err
+	}, func() {
+		if back != nil {
+			r.history = append(r.history, &change{cluster, what, back})
+			r.history = r.history[max(0, len(r.history)-historyLimit):]
+		}
+		if done != nil {
+			done()
+		}
+	})
+}
+
+// lastChange is the newest change made on the active cluster.
+func (r *Root) lastChange() (*change, bool) {
+	active, client := r.signedIn()
+	if client == nil {
+		return nil, false
+	}
+	for _, ch := range slices.Backward(r.history) {
+		if ch.cluster == active {
+			return ch, true
+		}
+	}
+	return nil, false
+}
+
+// undo reverses the newest change after a confirmation.
+func (r *Root) undo() {
+	ch, ok := r.lastChange()
+	if !ok {
+		return
+	}
+	r.app.Confirm("Undo", "Undo \""+ch.what+"\" on "+ch.cluster+"?", "Undo", func() {
+		r.history = slices.DeleteFunc(r.history, func(o *change) bool { return o == ch })
+		r.run(ch.cluster, "Undo "+ch.what, true, ch.back, nil)
+	})
+}
+
+// attrsOf reads the named attributes of an entry, and the id its routes take
+// now. OAuth2 clients are read whole, by uuid, and addressed by name.
+func attrsOf(ctx context.Context, c *kanidm.Client, kind, id string, names []string) (kanidm.Attrs, string, error) {
+	out := kanidm.Attrs{}
+	if kind == kanidm.OAuth2 {
+		e, err := clientEntry(ctx, c, id)
+		if err != nil {
+			return nil, "", err
+		}
+		if e.Get("name") == "" {
+			return nil, "", errors.New("the client is gone")
+		}
+		for _, n := range names {
+			out[n] = e.Attrs[n]
+		}
+		return out, e.Get("name"), nil
+	}
+	for _, n := range names {
+		v, err := c.Attr(ctx, kind, id, n)
+		if err != nil {
+			return nil, "", err
+		}
+		out[n] = v
+	}
+	return out, id, nil
+}
+
+// sameValues ignores order: the server keeps sets.
+func sameValues(a, b []string) bool {
+	a, b = slices.Clone(a), slices.Clone(b)
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(a, b)
+}
+
+// without is the values of a that are not in b.
+func without(a, b []string) []string {
+	return slices.DeleteFunc(slices.Clone(a), func(v string) bool { return slices.Contains(b, v) })
+}
+
+// attrsChange makes a write to the named attributes reversible. id is the
+// uuid or, for a group, also the name.
+func attrsChange(kind, id string, names []string, write call) reversible {
+	var before kanidm.Attrs // as before the first attempt
+	return func(ctx context.Context, c *kanidm.Client) (call, error) {
+		if before == nil {
+			before, _, _ = attrsOf(ctx, c, kind, id, names)
+		}
+		if err := write(ctx, c); err != nil {
+			return nil, err
+		}
+		after, _, err := attrsOf(ctx, c, kind, id, names)
+		if err != nil || before == nil {
+			return nil, nil // saved, but not undoable
+		}
+		var changed []string
+		for _, n := range names {
+			if !sameValues(before[n], after[n]) {
+				changed = append(changed, n)
+			}
+		}
+		if len(changed) == 0 {
+			return nil, nil
+		}
+		return restore(kind, id, changed, before, after), nil
+	}
+}
+
+// restore puts the changed attributes back, unless they no longer hold what
+// the change left. Member and redirect lists get single values added and
+// removed. A rename goes last.
+func restore(kind, id string, changed []string, before, after kanidm.Attrs) call {
+	slices.SortStableFunc(changed, func(a, b string) int {
+		switch {
+		case a == "name":
+			return 1
+		case b == "name":
+			return -1
+		}
+		return 0
+	})
+	return func(ctx context.Context, c *kanidm.Client) error {
+		now, ref, err := attrsOf(ctx, c, kind, id, changed)
+		if err != nil {
+			return err
+		}
+		for _, n := range changed {
+			if !sameValues(now[n], after[n]) {
+				return errChangedSince
+			}
+		}
+		for i, n := range changed {
+			var err error
+			switch {
+			case n == "member" || n == "oauth2_rs_origin":
+				if added := without(after[n], before[n]); len(added) > 0 {
+					err = c.RemoveAttr(ctx, kind, ref, n, added...)
+				}
+				if removed := without(before[n], after[n]); err == nil && len(removed) > 0 {
+					err = c.AddAttr(ctx, kind, ref, n, removed...)
+				}
+			case kind == kanidm.OAuth2:
+				err = c.Patch(ctx, kind, ref, kanidm.Attrs{n: append([]string{}, before[n]...)})
+			default:
+				err = c.SetAttr(ctx, kind, ref, n, before[n]...)
+			}
+			if err != nil {
+				return partly(changed[:i], changed[i:], err)
+			}
+		}
+		return nil
+	}
+}
+
+// valueChange makes a write to one labelled value (an SSH key, a scope map)
+// reversible. get returns "" when there is none, and put("") removes it.
+func valueChange(get func(context.Context, *kanidm.Client) (string, error),
+	put func(context.Context, *kanidm.Client, string) error, write call) reversible {
+	var before *string
+	return func(ctx context.Context, c *kanidm.Client) (call, error) {
+		if before == nil {
+			if v, err := get(ctx, c); err == nil {
+				before = &v
+			}
+		}
+		if err := write(ctx, c); err != nil {
+			return nil, err
+		}
+		after, err := get(ctx, c)
+		if err != nil || before == nil || after == *before {
+			return nil, nil
+		}
+		old := *before
+		return func(ctx context.Context, c *kanidm.Client) error {
+			now, err := get(ctx, c)
+			switch {
+			case err != nil:
+				return err
+			case now != after:
+				return errChangedSince
+			}
+			return put(ctx, c, old)
+		}, nil
+	}
+}
+
+func sshKeyChange(kind, id, tag string, write call) reversible {
+	return valueChange(func(ctx context.Context, c *kanidm.Client) (string, error) {
+		keys, err := c.Attr(ctx, kind, id, "ssh_publickey")
+		for _, k := range keys {
+			if t, key, _ := strings.Cut(k, ": "); t == tag {
+				return key, nil
+			}
+		}
+		return "", err
+	}, func(ctx context.Context, c *kanidm.Client, key string) error {
+		if key == "" {
+			return c.DeleteSSHKey(ctx, kind, id, tag)
+		}
+		return c.AddSSHKey(ctx, kind, id, tag, key)
+	}, write)
+}
+
+// scopeMapChange is for the map of one group, named with or without domain.
+func scopeMapChange(uuid, name, group string, sup bool, write call) reversible {
+	a := "oauth2_rs_scope_map"
+	if sup {
+		a = "oauth2_rs_sup_scope_map"
+	}
+	return valueChange(func(ctx context.Context, c *kanidm.Client) (string, error) {
+		e, err := clientEntry(ctx, c, uuid)
+		for _, v := range e.Attrs[a] {
+			g, scopes := parseScopeMap(v)
+			if short, _, _ := strings.Cut(g, "@"); g == group || short == group {
+				scopes := strings.Split(strings.ReplaceAll(scopes, " ", ""), ",")
+				slices.Sort(scopes)
+				return strings.Join(scopes, " "), nil
+			}
+		}
+		return "", err
+	}, func(ctx context.Context, c *kanidm.Client, scopes string) error {
+		if scopes == "" {
+			return c.DeleteScopeMap(ctx, name, group, sup)
+		}
+		return c.SetScopeMap(ctx, name, group, sup, strings.Fields(scopes))
+	}, write)
+}
+
+// creation makes adding an entry reversible: undo deletes it.
+func creation(kind, name string, write call) reversible {
+	return func(ctx context.Context, c *kanidm.Client) (call, error) {
+		if err := write(ctx, c); err != nil {
+			return nil, err
+		}
+		if kind == kanidm.OAuth2 {
+			all, err := c.OAuth2Clients(ctx)
+			i := slices.IndexFunc(all, func(e kanidm.Entry) bool { return e.Get("name") == name })
+			if err != nil || i < 0 {
+				return nil, nil
+			}
+			uuid := all[i].Get("uuid")
+			return func(ctx context.Context, c *kanidm.Client) error {
+				_, now, err := attrsOf(ctx, c, kind, uuid, nil)
+				if err != nil {
+					return err
+				}
+				return c.Delete(ctx, kind, now)
+			}, nil
+		}
+		uuid, err := c.Attr(ctx, kind, name, "uuid")
+		if err != nil || len(uuid) != 1 {
+			return nil, nil
+		}
+		return func(ctx context.Context, c *kanidm.Client) error { return c.Delete(ctx, kind, uuid[0]) }, nil
+	}
+}
+
+// deletion makes a delete reversible: undo restores it from the recycle bin.
+func deletion(uuid string, write call) reversible {
+	return func(ctx context.Context, c *kanidm.Client) (call, error) {
+		if err := write(ctx, c); err != nil {
+			return nil, err
+		}
+		return func(ctx context.Context, c *kanidm.Client) error { return c.Revive(ctx, uuid) }, nil
+	}
+}

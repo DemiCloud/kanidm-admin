@@ -85,9 +85,9 @@ func (r *Root) newPerson(cluster string) {
 		if n == "" || d == "" {
 			return "Name and display name are required."
 		}
-		r.run(cluster, "Create "+n, true, func(ctx context.Context, c *kanidm.Client) error {
+		r.record(cluster, "Create "+n, creation(kanidm.Person, n, func(ctx context.Context, c *kanidm.Client) error {
 			return c.Create(ctx, kanidm.Person, kanidm.Attrs{"name": {n}, "displayname": {d}})
-		}, nil)
+		}), nil)
 		return ""
 	}, name, display)
 }
@@ -100,9 +100,9 @@ func (r *Root) newServiceAccount(cluster string) {
 		if n == "" || d == "" || m == "" {
 			return "All fields are required."
 		}
-		r.run(cluster, "Create "+n, true, func(ctx context.Context, c *kanidm.Client) error {
+		r.record(cluster, "Create "+n, creation(kanidm.ServiceAccount, n, func(ctx context.Context, c *kanidm.Client) error {
 			return c.Create(ctx, kanidm.ServiceAccount, kanidm.Attrs{"name": {n}, "displayname": {d}, "entry_managed_by": {m}})
-		}, nil)
+		}), nil)
 		return ""
 	}, name, display, manager)
 }
@@ -174,7 +174,7 @@ func (r *Root) editAccount(cluster string, e kanidm.Entry) {
 		if v, ok := patch["name"]; ok && len(v) == 0 {
 			return "Name cannot be empty."
 		}
-		r.run(cluster, "Save "+e.Get("name"), true, func(ctx context.Context, c *kanidm.Client) error {
+		save := func(ctx context.Context, c *kanidm.Client) error {
 			if len(patch) > 0 {
 				if err := c.Patch(ctx, kind, id, patch); err != nil {
 					return err
@@ -188,7 +188,12 @@ func (r *Root) editAccount(cluster string, e kanidm.Entry) {
 				return partly(slices.Sorted(maps.Keys(patch)), []string{"POSIX"}, err)
 			}
 			return err
-		}, nil)
+		}
+		do := attrsChange(kind, id, slices.Sorted(maps.Keys(patch)), save)
+		if enable {
+			do = func(ctx context.Context, c *kanidm.Client) (call, error) { return nil, save(ctx, c) }
+		}
+		r.record(cluster, "Save "+e.Get("name"), do, nil)
 		return ""
 	}, inputs...)
 }
@@ -290,7 +295,7 @@ func (r *Root) saveCell(cluster string, e kanidm.Entry, name, v string) {
 		return
 	}
 	save := func() {
-		r.run(cluster, what, true, func(ctx context.Context, c *kanidm.Client) error {
+		put := func(ctx context.Context, c *kanidm.Client) error {
 			if name == "gidnumber" || name == "loginshell" && v != "" {
 				num, shell := e.Get("gidnumber"), v // the number is sent so it is kept
 				if name == "gidnumber" {
@@ -306,7 +311,12 @@ func (r *Root) saveCell(cluster string, e kanidm.Entry, name, v string) {
 				return setAttrs(ctx, c, e, map[string]string{name: v})
 			}
 			return c.Patch(ctx, kind, id, kanidm.Attrs{name: values(e, name, v)})
-		}, nil)
+		}
+		if name == "gidnumber" || name == "loginshell" {
+			r.run(cluster, what, true, put, nil)
+			return
+		}
+		r.record(cluster, what, attrsChange(kind, id, []string{name}, put), nil)
 	}
 	if name != "name" {
 		save()
@@ -394,9 +404,9 @@ func (r *Root) editValidity(cluster string, e kanidm.Entry) {
 		if err != nil {
 			return err.Error()
 		}
-		r.run(cluster, "Set validity", true, func(ctx context.Context, c *kanidm.Client) error {
+		r.record(cluster, "Set validity", attrsChange(e.Get(kindAttr), e.Get("uuid"), []string{"account_valid_from", "account_expire"}, func(ctx context.Context, c *kanidm.Client) error {
 			return setAttrs(ctx, c, e, map[string]string{"account_valid_from": f, "account_expire": t})
-		}, nil)
+		}), nil)
 		return ""
 	}, from, to)
 }
@@ -408,9 +418,9 @@ func (r *Root) addToGroup(cluster string, e kanidm.Entry) {
 		if g == "" {
 			return "Enter a group name."
 		}
-		r.run(cluster, "Add to "+g, true, func(ctx context.Context, c *kanidm.Client) error {
+		r.record(cluster, "Add to "+g, attrsChange(kanidm.Group, g, []string{"member"}, func(ctx context.Context, c *kanidm.Client) error {
 			return c.AddAttr(ctx, kanidm.Group, g, "member", e.Get("uuid"))
-		}, nil)
+		}), nil)
 		return ""
 	}, group)
 }
@@ -434,17 +444,17 @@ func (r *Root) sshKeys(cluster string, e kanidm.Entry) {
 				if t == "" || k == "" {
 					return "Label and key are required."
 				}
-				r.run(cluster, "Add SSH key", true, func(ctx context.Context, c *kanidm.Client) error {
+				r.record(cluster, "Add SSH key", sshKeyChange(kind, id, t, func(ctx context.Context, c *kanidm.Client) error {
 					return c.AddSSHKey(ctx, kind, id, t, k)
-				}, nil)
+				}), nil)
 				return ""
 			}, tag, key)
 		},
 		func(tag string) {
 			r.app.ConfirmDanger("Remove SSH key", "Remove the key \""+tag+"\" from "+name+" on "+cluster+"?", "Remove", func() {
-				r.run(cluster, "Remove SSH key", true, func(ctx context.Context, c *kanidm.Client) error {
+				r.record(cluster, "Remove SSH key", sshKeyChange(kind, id, tag, func(ctx context.Context, c *kanidm.Client) error {
 					return c.DeleteSSHKey(ctx, kind, id, tag)
-				}, nil)
+				}), nil)
 			})
 		})
 }
@@ -647,8 +657,8 @@ func (r *Root) deleteEntry(cluster string, e kanidm.Entry) {
 		if kind == kanidm.OAuth2 {
 			id = name // this API addresses clients by name
 		}
-		r.run(cluster, "Delete "+name, true, func(ctx context.Context, c *kanidm.Client) error {
+		r.record(cluster, "Delete "+name, deletion(e.Get("uuid"), func(ctx context.Context, c *kanidm.Client) error {
 			return c.Delete(ctx, kind, id)
-		}, nil)
+		}), nil)
 	})
 }

@@ -1,0 +1,218 @@
+//go:build compat
+
+// Undo against a throwaway server: see scripts/compat.sh.
+
+package app
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/DemiCloud/kanidm-admin/internal/kanidm"
+)
+
+func compatSignIn(t *testing.T, ctx context.Context, name, passwordEnv string) *kanidm.Client {
+	t.Helper()
+	base := os.Getenv("KANIDM_COMPAT_URL")
+	u, err := url.Parse(base)
+	if err != nil || u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1" {
+		t.Fatalf("KANIDM_COMPAT_URL must be a throwaway server on loopback, got %q", base)
+	}
+	password, err := os.ReadFile(os.Getenv(passwordEnv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := kanidm.New(kanidm.Options{BaseURL: base, CAPath: os.Getenv("KANIDM_COMPAT_CA")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _, err := c.StartAuth(ctx, name, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = a.Begin(ctx, "password"); err != nil {
+		t.Fatal(err)
+	}
+	st, err := a.Cred(ctx, "password", strings.TrimSpace(string(password)))
+	if err != nil || !st.Finished {
+		t.Fatalf("sign-in: %v %s", err, st.Denied)
+	}
+	return c.WithToken(st.Token)
+}
+
+func TestCompatUndo(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c := compatSignIn(t, ctx, "idm_admin", "KANIDM_COMPAT_PASSWORD_FILE")
+	admin := compatSignIn(t, ctx, "admin", "KANIDM_COMPAT_ADMIN_PASSWORD_FILE")
+
+	do := func(what string, with *kanidm.Client, r reversible) call {
+		t.Helper()
+		back, err := r(ctx, with)
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		if back == nil {
+			t.Fatalf("%s: not undoable", what)
+		}
+		return back
+	}
+	undo := func(what string, with *kanidm.Client, back call) {
+		t.Helper()
+		if err := back(ctx, with); err != nil {
+			t.Fatalf("undo %s: %v", what, err)
+		}
+		t.Log("ok", what)
+	}
+	uuidOf := func(kind, name string) string {
+		t.Helper()
+		v, err := c.Attr(ctx, kind, name, "uuid")
+		if err != nil || len(v) != 1 {
+			t.Fatalf("uuid of %s: %v %v", name, v, err)
+		}
+		return v[0]
+	}
+	want := func(kind, id, attr string, values ...string) {
+		t.Helper()
+		got, err := c.Attr(ctx, kind, id, attr)
+		if err != nil || !sameValues(got, values) {
+			t.Fatalf("%s of %s: got %v %v, want %v", attr, id, got, err, values)
+		}
+	}
+	person := func(name string) reversible {
+		return creation(kanidm.Person, name, func(ctx context.Context, c *kanidm.Client) error {
+			return c.Create(ctx, kanidm.Person, kanidm.Attrs{"name": {name}, "displayname": {"Carol"}})
+		})
+	}
+
+	// create, then delete it again
+	undo("create", c, do("create", c, person("dave")))
+	if v, _ := c.Attr(ctx, kanidm.Person, "dave", "uuid"); len(v) != 0 {
+		t.Fatal("dave was not deleted")
+	}
+
+	do("create carol", c, person("carol"))
+	carol := uuidOf(kanidm.Person, "carol")
+	if err := c.Create(ctx, kanidm.Group, kanidm.Attrs{"name": {"crew"}}); err != nil {
+		t.Fatal(err)
+	}
+	crew := uuidOf(kanidm.Group, "crew")
+
+	// attributes, with one that was unset and a rename
+	edit := kanidm.Attrs{"name": {"caroline"}, "displayname": {"Caroline"}, "mail": {"carol@example.com"}}
+	back := do("edit", c, attrsChange(kanidm.Person, carol, []string{"displayname", "mail", "name"},
+		func(ctx context.Context, c *kanidm.Client) error { return c.Patch(ctx, kanidm.Person, carol, edit) }))
+	undo("edit", c, back)
+	want(kanidm.Person, carol, "name", "carol")
+	want(kanidm.Person, carol, "displayname", "Carol")
+	want(kanidm.Person, carol, "mail")
+
+	expiry := attrsChange(kanidm.Person, carol, []string{"account_expire"}, func(ctx context.Context, c *kanidm.Client) error {
+		return c.SetAttr(ctx, kanidm.Person, carol, "account_expire", "2030-01-02T03:04:05+00:00")
+	})
+	undo("validity", c, do("validity", c, expiry))
+	want(kanidm.Person, carol, "account_expire")
+
+	// a later change by someone else is kept
+	stale := do("stale", c, attrsChange(kanidm.Person, carol, []string{"displayname"}, func(ctx context.Context, c *kanidm.Client) error {
+		return c.SetAttr(ctx, kanidm.Person, carol, "displayname", "Mine")
+	}))
+	if err := c.SetAttr(ctx, kanidm.Person, carol, "displayname", "Theirs"); err != nil {
+		t.Fatal(err)
+	}
+	if err := stale(ctx, c); !errors.Is(err, errChangedSince) {
+		t.Fatalf("stale undo: %v", err)
+	}
+	want(kanidm.Person, carol, "displayname", "Theirs")
+
+	// membership, both ways; other members stay
+	add := do("add member", c, attrsChange(kanidm.Group, crew, []string{"member"}, func(ctx context.Context, c *kanidm.Client) error {
+		return c.AddAttr(ctx, kanidm.Group, crew, "member", "carol")
+	}))
+	undo("add member", c, add)
+	want(kanidm.Group, crew, "member")
+	if err := c.AddAttr(ctx, kanidm.Group, crew, "member", "carol"); err != nil {
+		t.Fatal(err)
+	}
+	remove := do("remove member", c, attrsChange(kanidm.Group, crew, []string{"member"}, func(ctx context.Context, c *kanidm.Client) error {
+		return c.RemoveAttr(ctx, kanidm.Group, crew, "member", "carol@localhost")
+	}))
+	undo("remove member", c, remove)
+	want(kanidm.Group, crew, "member", "carol@localhost")
+
+	// SSH keys
+	const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMKmH7A3D1PbKNc0X1RY1uPVlvyAHBo7Yn6pXbZb8Y2n carol@example.com"
+	added := do("add key", c, sshKeyChange(kanidm.Person, carol, "laptop", func(ctx context.Context, c *kanidm.Client) error {
+		return c.AddSSHKey(ctx, kanidm.Person, carol, "laptop", key)
+	}))
+	removed := do("remove key", c, sshKeyChange(kanidm.Person, carol, "laptop", func(ctx context.Context, c *kanidm.Client) error {
+		return c.DeleteSSHKey(ctx, kanidm.Person, carol, "laptop")
+	}))
+	undo("remove key", c, removed)
+	undo("add key", c, added)
+	want(kanidm.Person, carol, "ssh_publickey")
+
+	// OAuth2 client: create, edit, redirects, scope maps, delete
+	created := do("create client", c, creation(kanidm.OAuth2, "notes", func(ctx context.Context, c *kanidm.Client) error {
+		return c.CreateOAuth2(ctx, false, kanidm.Attrs{
+			"name": {"notes"}, "displayname": {"Notes"},
+			"oauth2_rs_origin_landing": {"https://notes.example.com"}, "oauth2_strict_redirect_uri": {"true"},
+		})
+	}))
+	all, err := c.OAuth2Clients(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var notes string
+	for _, e := range all {
+		if e.Get("name") == "notes" {
+			notes = e.Get("uuid")
+		}
+	}
+	client := func(attr string, values ...string) {
+		t.Helper()
+		e, err := clientEntry(ctx, c, notes)
+		if err != nil || !sameValues(e.Attrs[attr], values) {
+			t.Fatalf("%s: got %v %v, want %v", attr, e.Attrs[attr], err, values)
+		}
+	}
+
+	back = do("edit client", c, attrsChange(kanidm.OAuth2, notes, []string{"displayname", "name"}, func(ctx context.Context, c *kanidm.Client) error {
+		return c.Patch(ctx, kanidm.OAuth2, "notes", kanidm.Attrs{"name": {"pad"}, "displayname": {"Pad"}})
+	}))
+	undo("edit client", c, back)
+	client("name", "notes")
+	client("displayname", "Notes")
+
+	const uri = "https://notes.example.com/callback"
+	redirect := do("redirect", c, attrsChange(kanidm.OAuth2, notes, []string{"oauth2_rs_origin"}, func(ctx context.Context, c *kanidm.Client) error {
+		return c.AddAttr(ctx, kanidm.OAuth2, "notes", "oauth2_rs_origin", uri)
+	}))
+	undo("redirect", c, redirect)
+	client("oauth2_rs_origin")
+
+	mapped := do("set scope map", c, scopeMapChange(notes, "notes", "crew", false, func(ctx context.Context, c *kanidm.Client) error {
+		return c.SetScopeMap(ctx, "notes", "crew", false, []string{"profile", "openid"})
+	}))
+	unmapped := do("remove scope map", c, scopeMapChange(notes, "notes", "crew", false, func(ctx context.Context, c *kanidm.Client) error {
+		return c.DeleteScopeMap(ctx, "notes", "crew", false)
+	}))
+	undo("remove scope map", c, unmapped)
+	undo("set scope map", c, mapped)
+	client("oauth2_rs_scope_map")
+
+	// deletes come back from the recycle bin
+	for _, d := range []struct{ kind, uuid, id string }{{kanidm.Person, carol, carol}, {kanidm.Group, crew, crew}, {kanidm.OAuth2, notes, "notes"}} {
+		gone := do("delete "+d.kind, c, deletion(d.uuid, func(ctx context.Context, c *kanidm.Client) error {
+			return c.Delete(ctx, d.kind, d.id)
+		}))
+		undo("delete "+d.kind, admin, gone)
+	}
+	client("name", "notes")
+	undo("create client", c, created)
+}

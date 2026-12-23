@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 
@@ -70,12 +71,12 @@ func (r *Root) newClient(cluster string, public bool) {
 		if n == "" || d == "" || l == "" {
 			return "All fields are required."
 		}
-		r.run(cluster, "Create "+n, true, func(ctx context.Context, c *kanidm.Client) error {
+		r.record(cluster, "Create "+n, creation(kanidm.OAuth2, n, func(ctx context.Context, c *kanidm.Client) error {
 			return c.CreateOAuth2(ctx, public, kanidm.Attrs{
 				"name": {n}, "displayname": {d},
 				"oauth2_rs_origin_landing": {l}, "oauth2_strict_redirect_uri": {"true"},
 			})
-		}, nil)
+		}), nil)
 		return ""
 	}, name, display, landing)
 }
@@ -94,9 +95,9 @@ func (r *Root) editClient(cluster string, e kanidm.Entry) {
 		if name.val() == "" {
 			return "Name cannot be empty."
 		}
-		r.run(cluster, "Save "+id, true, func(ctx context.Context, c *kanidm.Client) error {
+		r.record(cluster, "Save "+id, attrsChange(kanidm.OAuth2, e.Get("uuid"), slices.Sorted(maps.Keys(patch)), func(ctx context.Context, c *kanidm.Client) error {
 			return c.Patch(ctx, kanidm.OAuth2, id, patch)
-		}, nil)
+		}), nil)
 		return ""
 	}, name, display, landing)
 }
@@ -131,17 +132,17 @@ func (r *Root) redirects(cluster string, e kanidm.Entry) {
 				if v == "" {
 					return "Enter a URL."
 				}
-				r.run(cluster, "Add redirect URL", true, func(ctx context.Context, c *kanidm.Client) error {
+				r.record(cluster, "Add redirect URL", attrsChange(kanidm.OAuth2, uuid, []string{a}, func(ctx context.Context, c *kanidm.Client) error {
 					return c.AddAttr(ctx, kanidm.OAuth2, name, a, v)
-				}, nil)
+				}), nil)
 				return ""
 			}, u)
 		},
 		func(u string) {
 			r.app.ConfirmDanger("Remove redirect URL", "Remove "+u+" from "+name+" on "+cluster+"?", "Remove", func() {
-				r.run(cluster, "Remove redirect URL", true, func(ctx context.Context, c *kanidm.Client) error {
+				r.record(cluster, "Remove redirect URL", attrsChange(kanidm.OAuth2, uuid, []string{a}, func(ctx context.Context, c *kanidm.Client) error {
 					return c.RemoveAttr(ctx, kanidm.OAuth2, name, a, u)
-				}, nil)
+				}), nil)
 			})
 		})
 }
@@ -176,17 +177,17 @@ func (r *Root) scopeMaps(cluster string, e kanidm.Entry, sup bool) {
 				if g == "" || len(s) == 0 {
 					return "Group and scopes are required."
 				}
-				r.run(cluster, "Set scope map", true, func(ctx context.Context, c *kanidm.Client) error {
+				r.record(cluster, "Set scope map", scopeMapChange(uuid, name, g, sup, func(ctx context.Context, c *kanidm.Client) error {
 					return c.SetScopeMap(ctx, name, g, sup, s)
-				}, nil)
+				}), nil)
 				return ""
 			}, group, scopes)
 		},
 		func(group string) {
 			r.app.ConfirmDanger("Remove scope map", "Remove the map for "+group+" from "+name+" on "+cluster+"?", "Remove", func() {
-				r.run(cluster, "Remove scope map", true, func(ctx context.Context, c *kanidm.Client) error {
+				r.record(cluster, "Remove scope map", scopeMapChange(uuid, name, group, sup, func(ctx context.Context, c *kanidm.Client) error {
 					return c.DeleteScopeMap(ctx, name, group, sup)
-				}, nil)
+				}), nil)
 			})
 		})
 }

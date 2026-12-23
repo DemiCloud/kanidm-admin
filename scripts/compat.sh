@@ -113,7 +113,7 @@ for version in "$@"; do
 	fetch "$version"
 	start
 	KANIDM_COMPAT_URL=https://localhost:$port KANIDM_COMPAT_CA=$run/ca.pem KANIDM_COMPAT_PASSWORD_FILE=$run/password KANIDM_COMPAT_ADMIN_PASSWORD_FILE=$run/admin-password \
-		go test -count=1 -tags compat -run '^TestCompat$' -v ./internal/kanidm || status=1
+		go test -count=1 -p 1 -tags compat -run '^TestCompat' -v ./internal/kanidm ./internal/app || status=1
 	stop
 done
 exit "$status"

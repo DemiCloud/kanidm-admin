@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -60,9 +61,9 @@ func (r *Root) newGroup(cluster string) {
 		if m := manager.val(); m != "" {
 			attrs["entry_managed_by"] = []string{m}
 		}
-		r.run(cluster, "Create "+n, true, func(ctx context.Context, c *kanidm.Client) error {
+		r.record(cluster, "Create "+n, creation(kanidm.Group, n, func(ctx context.Context, c *kanidm.Client) error {
 			return c.Create(ctx, kanidm.Group, attrs)
-		}, nil)
+		}), nil)
 		return ""
 	}, name, manager)
 }
@@ -81,9 +82,9 @@ func (r *Root) editGroup(cluster string, e kanidm.Entry) {
 			"description": desc.val(), "mail": mail.val(),
 			"entry_managed_by": manager.val(), "name": name.val(),
 		}
-		r.run(cluster, "Save "+e.Get("name"), true, func(ctx context.Context, c *kanidm.Client) error {
+		r.record(cluster, "Save "+e.Get("name"), attrsChange(kanidm.Group, e.Get("uuid"), slices.Sorted(maps.Keys(want)), func(ctx context.Context, c *kanidm.Client) error {
 			return setAttrs(ctx, c, e, want)
-		}, nil)
+		}), nil)
 		return ""
 	}, name, desc, mail, manager)
 }
@@ -106,17 +107,17 @@ func (r *Root) members(cluster string, e kanidm.Entry) {
 				if len(list) == 0 {
 					return "Enter at least one name."
 				}
-				r.run(cluster, "Add members", true, func(ctx context.Context, c *kanidm.Client) error {
+				r.record(cluster, "Add members", attrsChange(kanidm.Group, id, []string{"member"}, func(ctx context.Context, c *kanidm.Client) error {
 					return c.AddAttr(ctx, kanidm.Group, id, "member", list...)
-				}, nil)
+				}), nil)
 				return ""
 			}, who)
 		},
 		func(member string) {
 			r.app.ConfirmDanger("Remove member", "Remove "+member+" from "+name+" on "+cluster+"?", "Remove", func() {
-				r.run(cluster, "Remove member", true, func(ctx context.Context, c *kanidm.Client) error {
+				r.record(cluster, "Remove member", attrsChange(kanidm.Group, id, []string{"member"}, func(ctx context.Context, c *kanidm.Client) error {
 					return c.RemoveAttr(ctx, kanidm.Group, id, "member", member)
-				}, nil)
+				}), nil)
 			})
 		})
 }
@@ -149,7 +150,7 @@ func (r *Root) accountPolicy(cluster string, e kanidm.Entry) {
 			any = any || want[a.attr] != ""
 		}
 		enable := any && !slices.Contains(e.Attrs["class"], "account_policy")
-		r.run(cluster, "Set account policy", true, func(ctx context.Context, c *kanidm.Client) error {
+		r.record(cluster, "Set account policy", attrsChange(kanidm.Group, id, slices.Sorted(maps.Keys(want)), func(ctx context.Context, c *kanidm.Client) error {
 			if enable {
 				if err := c.AddAttr(ctx, kanidm.Group, id, "class", "account_policy"); err != nil {
 					return err
@@ -160,7 +161,7 @@ func (r *Root) accountPolicy(cluster string, e kanidm.Entry) {
 				return fmt.Errorf("account policy was enabled\n%w", err)
 			}
 			return err
-		}, nil)
+		}), nil)
 		return ""
 	}, inputs...)
 }
