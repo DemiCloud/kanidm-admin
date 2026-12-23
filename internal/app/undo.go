@@ -10,7 +10,7 @@ import (
 )
 
 // The undo history lives in memory and ends with the app. Passwords, secrets,
-// tokens and POSIX settings cannot be restored, so changes to them are not in
+// tokens, images and POSIX settings cannot be restored, so changes to them are not in
 // it.
 
 const historyLimit = 50

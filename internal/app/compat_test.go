@@ -206,6 +206,32 @@ func TestCompatUndo(t *testing.T) {
 	undo("set scope map", c, mapped)
 	client("oauth2_rs_scope_map")
 
+	setClaim := func(join string, values ...string) call {
+		return func(ctx context.Context, c *kanidm.Client) error {
+			if err := c.SetClaimMap(ctx, "notes", "role", "crew", values); err != nil {
+				return err
+			}
+			return c.SetClaimJoin(ctx, "notes", "role", join)
+		}
+	}
+	claims := func() []string {
+		t.Helper()
+		e, err := clientEntry(ctx, c, notes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e.Attrs[claimMapAttr]
+	}
+	claimed := do("set claim map", c, claimMapChange(notes, "notes", "role", "crew", setClaim("ssv", "writer", "reader")))
+	first := claims()
+	changed := do("change claim map", c, claimMapChange(notes, "notes", "role", "crew", setClaim("csv", "admin")))
+	undo("change claim map", c, changed)
+	if got := claims(); !sameValues(got, first) {
+		t.Fatalf("claim maps after undo: %v, want %v", got, first)
+	}
+	undo("set claim map", c, claimed)
+	client(claimMapAttr)
+
 	// deletes come back from the recycle bin
 	for _, d := range []struct{ kind, uuid, id string }{{kanidm.Person, carol, carol}, {kanidm.Group, crew, crew}, {kanidm.OAuth2, notes, "notes"}} {
 		gone := do("delete "+d.kind, c, deletion(d.uuid, func(ctx context.Context, c *kanidm.Client) error {

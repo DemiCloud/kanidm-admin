@@ -73,13 +73,14 @@ func (r *Root) canWrite(c *kanidm.Client) bool {
 
 // input is one row of a form: a text field, a switch, or a switch with a date.
 type input struct {
-	label string
-	field ui.Field
-	sw    *ui.Switch
-	pick  *ui.Combo
-	multi *ui.MultiCombo // several of a list, as chips
-	date  *ui.DatePicker // off while sw is
-	orig  string         // the date as loaded, which keeps its time of day
+	label  string
+	browse func() // a button beside the field, which picks its text
+	field  ui.Field
+	sw     *ui.Switch
+	pick   *ui.Combo
+	multi  *ui.MultiCombo // several of a list, as chips
+	date   *ui.DatePicker // off while sw is
+	orig   string         // the date as loaded, which keeps its time of day
 }
 
 func text(label, value, hint string) *input {
@@ -212,11 +213,16 @@ type formView struct {
 	first   int    // input that gets focus
 	focused bool
 	buttons []button // under the inputs; a nil do disables one
+	// zone, if set, takes what is dragged onto the window while the form is up.
+	zone *ui.DropZone
 	// grow is told the height the rows take, when chips can change it.
 	grow func(h int32)
 }
 
 func (f *formView) Draw(c *ui.Canvas, r ui.Rect) {
+	if f.zone != nil {
+		c.DropWindow(*f.zone)
+	}
 	th := c.Theme()
 	var lw int32
 	for _, in := range f.inputs {
@@ -262,7 +268,14 @@ func (f *formView) Draw(c *ui.Canvas, r ui.Rect) {
 				c.Focus(&in.field)
 				f.focused = true
 			}
-			c.Field(&in.field, r.X+lw, y, r.W-lw)
+			w := r.W - lw
+			if in.browse != nil {
+				span, _ := c.ButtonSpan("Browse...")
+				bw := span.Pref
+				w -= bw + c.Cols(8, 1)
+				c.Button("Browse...", r.X+r.W-bw, y, 0, in.browse)
+			}
+			c.Field(&in.field, r.X+lw, y, w)
 		}
 		y += c.RowHeight() + c.Rows(6, 0)
 	}
@@ -319,7 +332,12 @@ func noteHeight(note string) int32 {
 // form asks for the inputs. submit returns a message to show (the dialog
 // stays open) or "" to close it.
 func (r *Root) form(title, ok string, submit func() string, inputs ...*input) {
-	f := &formView{inputs: inputs}
+	r.openForm(title, ok, submit, &formView{inputs: inputs})
+}
+
+// openForm is form for a view with more than its inputs set.
+func (r *Root) openForm(title, ok string, submit func() string, f *formView) {
+	inputs := f.inputs
 	d := &ui.Dialog{Title: title, Body: f, BodySize: ui.Size{W: 560, H: formHeight(len(inputs))}}
 	if slices.ContainsFunc(inputs, func(in *input) bool { return in.multi != nil }) {
 		f.grow = func(h int32) {

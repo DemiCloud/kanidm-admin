@@ -1,0 +1,78 @@
+package kanidm
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/textproto"
+	"path/filepath"
+	"strings"
+)
+
+// MaxImage is the largest client image the server accepts, in bytes. It also
+// refuses anything over 1024 by 1024 pixels.
+const MaxImage = 256 << 10
+
+var imageTypes = map[string]string{
+	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+	".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
+}
+
+// SetClaimMap sets the values of a custom claim for members of group.
+func (c *Client) SetClaimMap(ctx context.Context, rs, claim, group string, values []string) error {
+	return c.send(ctx, http.MethodPost, values, OAuth2, rs, "_claimmap", claim, group)
+}
+
+// DeleteClaimMap removes group's values of a claim.
+func (c *Client) DeleteClaimMap(ctx context.Context, rs, claim, group string) error {
+	return c.send(ctx, http.MethodDelete, none, OAuth2, rs, "_claimmap", claim, group)
+}
+
+// SetClaimJoin chooses how the values of a claim are joined: "array", "csv"
+// or "ssv".
+func (c *Client) SetClaimJoin(ctx context.Context, rs, claim, join string) error {
+	return c.send(ctx, http.MethodPost, join, OAuth2, rs, "_claimmap", claim)
+}
+
+// SetImage uploads a client's image. The type comes from the file name.
+func (c *Client) SetImage(ctx context.Context, rs, filename string, data []byte) error {
+	ctype := imageTypes[strings.ToLower(filepath.Ext(filename))]
+	switch {
+	case ctype == "":
+		return fmt.Errorf("kanidm: %s is not a PNG, JPEG, GIF, WebP or SVG file", filepath.Base(filename))
+	case len(data) > MaxImage:
+		return fmt.Errorf("kanidm: image is over %d KiB", MaxImage>>10)
+	}
+	var body bytes.Buffer
+	w := multipart.NewWriter(&body)
+	h := textproto.MIMEHeader{}
+	h.Set("Content-Disposition", multipart.FileContentDisposition("image", filepath.Base(filename)))
+	h.Set("Content-Type", ctype)
+	part, err := w.CreatePart(h)
+	if err != nil {
+		return err
+	}
+	part.Write(data)
+	if err := w.Close(); err != nil {
+		return err
+	}
+	resp, err := c.roundTrip(ctx, http.MethodPost, apiPath(OAuth2, rs, "_image"),
+		map[string]string{"Content-Type": w.FormDataContentType()}, body.Bytes())
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+		return &Error{Status: resp.StatusCode, Body: strings.TrimSpace(string(msg))}
+	}
+	return nil
+}
+
+// DeleteImage removes a client's image.
+func (c *Client) DeleteImage(ctx context.Context, rs string) error {
+	return c.send(ctx, http.MethodDelete, none, OAuth2, rs, "_image")
+}

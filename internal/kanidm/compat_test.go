@@ -6,9 +6,12 @@
 package kanidm
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"net/url"
 	"os"
 	"slices"
@@ -237,6 +240,73 @@ func TestCompat(t *testing.T) {
 				return err
 			}
 			return holds(c.OAuth2Clients, app, a, two)
+		}},
+		{"client settings", func() error {
+			for _, a := range []string{"oauth2_allow_insecure_client_disable_pkce", "oauth2_consent_prompt_enable",
+				"oauth2_prefer_short_username", "oauth2_strict_redirect_uri", "oauth2_jwt_legacy_crypto_enable"} {
+				for _, v := range []string{"true", "false"} {
+					if err := c.Patch(ctx, OAuth2, app, Attrs{a: {v}}); err != nil {
+						return fmt.Errorf("%s=%s: %w", a, v, err)
+					}
+					if err := holds(c.OAuth2Clients, app, a, v); err != nil {
+						return err
+					}
+				}
+				if err := c.Patch(ctx, OAuth2, app, Attrs{a: {}}); err != nil {
+					return fmt.Errorf("clear %s: %w", a, err)
+				}
+			}
+			return nil
+		}},
+		{"localhost redirect", func() error {
+			const a, pub = "oauth2_allow_localhost_redirect", "cli"
+			if err := c.CreateOAuth2(ctx, true, Attrs{"name": {pub}, "displayname": {"CLI"},
+				"oauth2_rs_origin_landing": {"https://cli.example.com/"}}); err != nil {
+				return err
+			}
+			if err := c.Patch(ctx, OAuth2, pub, Attrs{a: {"true"}}); err != nil {
+				return err
+			}
+			return holds(c.OAuth2Clients, pub, a, "true")
+		}},
+		{"claim map", func() error {
+			const a = "oauth2_rs_claim_map"
+			if err := c.SetClaimMap(ctx, app, "role", "team", []string{"reader", "writer"}); err != nil {
+				return err
+			}
+			// The app parses these: claim:group:<join character>:"values".
+			for _, j := range [][2]string{{"csv", ","}, {"ssv", " "}, {"array", ";"}} {
+				if err := c.SetClaimJoin(ctx, app, "role", j[0]); err != nil {
+					return err
+				}
+				if err := holds(c.OAuth2Clients, app, a, "role:team@localhost:"+j[1]+`:"reader,writer"`); err != nil {
+					return err
+				}
+			}
+			if err := c.DeleteClaimMap(ctx, app, "role", "team"); err != nil {
+				return err
+			}
+			return holds(c.OAuth2Clients, app, a)
+		}},
+		{"image", func() error {
+			var b bytes.Buffer
+			if err := png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
+				return err
+			}
+			if err := c.SetImage(ctx, app, "logo.png", b.Bytes()); err != nil {
+				return err
+			}
+			all, err := c.OAuth2Clients(ctx)
+			if err != nil {
+				return err
+			}
+			if !slices.ContainsFunc(all, func(e Entry) bool { return e.Get("name") == app && len(e.Attrs["image"]) > 0 }) {
+				return fmt.Errorf("%s lists no image", app)
+			}
+			if err := c.DeleteImage(ctx, app); err != nil {
+				return err
+			}
+			return holds(c.OAuth2Clients, app, "image")
 		}},
 		{"delete scope map", func() error { return c.DeleteScopeMap(ctx, app, "team", false) }},
 		{"client secret", func() error { _, err := c.BasicSecret(ctx, app); return err }},

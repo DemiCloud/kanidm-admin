@@ -47,9 +47,15 @@ func newClientsPage(r *Root) *listPage {
 		}
 		items := []ui.MenuItem{
 			do("Edit", r.editClient),
+			do("Settings", r.editClientSettings),
 			do("Redirect URLs", r.redirects),
 			do("Scope maps", func(cl string, e kanidm.Entry) { r.scopeMaps(cl, e, false) }),
 			do("Supplementary scope maps", func(cl string, e kanidm.Entry) { r.scopeMaps(cl, e, true) }),
+			do("Claim maps", r.claimMaps),
+			do("Set image", r.setImage),
+		}
+		if len(e.Attrs["image"]) > 0 {
+			items = append(items, do("Remove image", r.removeImage))
 		}
 		if !isPublic(e) {
 			items = append(items, do("Show secret", r.showSecret), do("Reset secret", r.resetSecret))
