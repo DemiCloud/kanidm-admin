@@ -4,6 +4,14 @@ Admin client for [KanIDM](https://github.com/kanidm/kanidm) in a native window o
 
 > **Rough draft.** The management pages are written but largely untested against a real server.
 
+![Overview: entry counts, accounts about to expire, the server and the session](docs/screenshots/overview.png)
+
+![Users: people and service accounts in one searchable table](docs/screenshots/users.png)
+
+![Groups: choosing a manager from a drop-down that filters as you type](docs/screenshots/managed-by.png)
+
+The pictures show made-up data from a dummy server; `make screenshots` redraws them.
+
 ## Build
 
     make build        # -> build/kanidm-admin

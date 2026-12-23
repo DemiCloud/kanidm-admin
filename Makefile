@@ -53,6 +53,10 @@ vet: ## Run go vet (with and without the tui tag)
 test: ## Run the tests
 	go test -tags $(TAGS) ./...
 
+screenshots: ## Redraw the README pictures against a dummy server
+	mkdir -p docs/screenshots
+	SCREENSHOT_DIR=$(CURDIR)/docs/screenshots go test -count=1 -tags $(TAGS) -run TestScreenshots ./internal/app
+
 VERSIONS ?= 1.12.4
 
 compat: ## Test against throwaway Kanidm servers on loopback (downloads them)
