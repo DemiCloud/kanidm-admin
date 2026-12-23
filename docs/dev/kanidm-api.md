@@ -31,14 +31,14 @@ A person or group entry lists every group it is in under `memberof`, inherited o
 
 ## Endpoints the app will use
 
-Ids in paths are name, SPN or uuid; prefer uuid.
+Ids in paths are name, SPN or uuid; prefer uuid. `/v1/service_account/{id}/_into_person` is deprecated upstream and will not be used.
 
 | Area | Routes |
 |---|---|
 | Self | `/v1/self`, `/v1/self/_applinks` |
 | Persons | `/v1/person`, `/v1/person/{id}`, `.../_attr/{attr}`, `/v1/person/_search/{id}`, `.../_unix`, `.../_ssh_pubkeys`, `.../_credential/_status`, `.../_credential/_update_intent[/{ttl}]` (reset token), `.../_update_intent_send` (email) |
 | Login sessions | `GET /v1/account/{id}/_user_auth_token`, `DELETE .../_user_auth_token/{session_id}` |
-| Service accounts | `/v1/service_account`, `.../{id}`, `.../_api_token[/{token_id}]`, `.../_credential/_generate`, `.../_into_person` |
+| Service accounts | `/v1/service_account`, `.../{id}`, `.../_api_token[/{token_id}]`, `.../_credential/_generate` |
 | Groups | `/v1/group`, `/v1/group/{id}`, `.../_attr/member`, `.../_unix` (POSIX) |
 | OAuth2 clients | `/v1/oauth2` (`/_basic`, `/_public` to create), `/v1/oauth2/{rs}`, `.../_basic_secret`, `.../_scopemap/{group}`, `.../_sup_scopemap/{group}`, `.../_claimmap/...`, `.../_image` |
 | Recycle bin | `/v1/recycle_bin`, `.../{id}`, `.../{id}/_revive` (deleted entries kept up to a week); only `idm_recycle_bin_admins` sees any, for anyone else the list is empty, not a 403 (`admin` is in it, `idm_admin` is not) |

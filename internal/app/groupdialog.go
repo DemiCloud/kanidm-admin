@@ -199,26 +199,35 @@ func (g *groupDialog) saveDetails() {
 	}
 	changed := slices.ContainsFunc(slices.Collect(maps.Keys(want)), func(n string) bool { return want[n] != e.Get(n) })
 	extend := on && (!isPosix(e) || g.gid.val() != e.Get("gidnumber"))
-	if changed || extend {
-		id := e.Get("uuid")
-		g.r.record(g.cluster, "Save "+e.Get("name"), attrsChange(kanidm.Group, id, slices.Sorted(maps.Keys(want)), func(ctx context.Context, c *kanidm.Client) error {
-			if err := setAttrs(ctx, c, e, want); err != nil || !extend {
+	apply := func() {
+		if changed || extend {
+			id := e.Get("uuid")
+			g.r.record(g.cluster, "Save "+e.Get("name"), attrsChange(kanidm.Group, id, slices.Sorted(maps.Keys(want)), func(ctx context.Context, c *kanidm.Client) error {
+				if err := setAttrs(ctx, c, e, want); err != nil || !extend {
+					return err
+				}
+				err := c.UnixExtend(ctx, kanidm.Group, id, gid, "")
+				if err != nil && changed {
+					return partly([]string{"details"}, []string{"POSIX"}, err)
+				}
 				return err
-			}
-			err := c.UnixExtend(ctx, kanidm.Group, id, gid, "")
-			if err != nil && changed {
-				return partly([]string{"details"}, []string{"POSIX"}, err)
-			}
-			return err
-		}), nil)
+			}), nil)
+		}
+		switch {
+		case !on && isPosix(e):
+			g.posix.sw.On = true                      // Cancel leaves it on; a removal's reload turns it off
+			g.r.saveCell(g.cluster, e, "posix", "No") // asks first
+		case !changed && !extend:
+			g.r.app.Toast("Nothing to save")
+		}
 	}
-	switch {
-	case !on && isPosix(e):
-		g.posix.sw.On = true                      // Cancel leaves it on; a removal's reload turns it off
-		g.r.saveCell(g.cluster, e, "posix", "No") // asks first
-	case !changed && !extend:
-		g.r.app.Toast("Nothing to save")
+	if old, now := e.Get("name"), want["name"]; now != old {
+		g.r.app.Confirm("Rename", "Rename "+old+" to "+now+" on "+g.cluster+"?", "Rename", func() {
+			g.r.app.Post(apply) // once the confirmation has closed
+		})
+		return
 	}
+	apply()
 }
 
 func (g *groupDialog) savePolicy() {

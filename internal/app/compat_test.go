@@ -199,10 +199,10 @@ func TestCompatUndo(t *testing.T) {
 	undo("redirect", c, redirect)
 	client("oauth2_rs_origin")
 
-	mapped := do("set scope map", c, scopeMapChange(notes, "notes", "crew", false, func(ctx context.Context, c *kanidm.Client) error {
+	mapped := do("set scope map", c, scopeMapChange(notes, "crew", false, func(ctx context.Context, c *kanidm.Client) error {
 		return c.SetScopeMap(ctx, "notes", "crew", false, []string{"profile", "openid"})
 	}))
-	unmapped := do("remove scope map", c, scopeMapChange(notes, "notes", "crew", false, func(ctx context.Context, c *kanidm.Client) error {
+	unmapped := do("remove scope map", c, scopeMapChange(notes, "crew", false, func(ctx context.Context, c *kanidm.Client) error {
 		return c.DeleteScopeMap(ctx, "notes", "crew", false)
 	}))
 	undo("remove scope map", c, unmapped)
@@ -225,9 +225,9 @@ func TestCompatUndo(t *testing.T) {
 		}
 		return e.Attrs[claimMapAttr]
 	}
-	claimed := do("set claim map", c, claimMapChange(notes, "notes", "role", "crew", setClaim("ssv", "writer", "reader")))
+	claimed := do("set claim map", c, claimMapChange(notes, "role", "crew", setClaim("ssv", "writer", "reader")))
 	first := claims()
-	changed := do("change claim map", c, claimMapChange(notes, "notes", "role", "crew", setClaim("csv", "admin")))
+	changed := do("change claim map", c, claimMapChange(notes, "role", "crew", setClaim("csv", "admin")))
 	undo("change claim map", c, changed)
 	if got := claims(); !sameValues(got, first) {
 		t.Fatalf("claim maps after undo: %v, want %v", got, first)

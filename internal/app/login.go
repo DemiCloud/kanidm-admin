@@ -249,14 +249,15 @@ func (r *Root) signOut() {
 const noKeyring = "No keyring: you stay signed in only until the app closes."
 
 // setToken switches the active client to token. Only a read-only token is
-// cached; a write-mode one stays in memory.
+// cached; one asked for write mode, or able to write now, stays in memory.
 func (r *Root) setToken(token string, write bool) {
 	r.mu.Lock()
 	r.client = r.client.WithToken(token)
 	r.write = write
 	key, client, cache := r.cacheKey(), r.client, r.cache
 	r.mu.Unlock()
-	if cache != nil && !write {
+	s, ok := kanidm.ParseSession(token)
+	if cache != nil && !write && !(ok && s.CanWrite(time.Now())) {
 		_ = cache.Put(key, token)
 	}
 	go func() {

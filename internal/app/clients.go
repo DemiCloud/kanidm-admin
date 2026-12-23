@@ -147,7 +147,7 @@ func (r *Root) scopeMaps(cluster string, e kanidm.Entry, sup bool) *manager {
 				if g == "" || len(s) == 0 {
 					return "Group and scopes are required."
 				}
-				r.record(cluster, "Set scope map", scopeMapChange(uuid, name, g, sup, func(ctx context.Context, c *kanidm.Client) error {
+				r.record(cluster, "Set scope map", scopeMapChange(uuid, g, sup, func(ctx context.Context, c *kanidm.Client) error {
 					return c.SetScopeMap(ctx, name, g, sup, s)
 				}), nil)
 				return ""
@@ -155,7 +155,7 @@ func (r *Root) scopeMaps(cluster string, e kanidm.Entry, sup bool) *manager {
 		},
 		func(group string) {
 			r.app.ConfirmDanger("Remove scope map", "Remove the map for "+group+" from "+name+" on "+cluster+"?", "Remove", func() {
-				r.record(cluster, "Remove scope map", scopeMapChange(uuid, name, group, sup, func(ctx context.Context, c *kanidm.Client) error {
+				r.record(cluster, "Remove scope map", scopeMapChange(uuid, group, sup, func(ctx context.Context, c *kanidm.Client) error {
 					return c.DeleteScopeMap(ctx, name, group, sup)
 				}), nil)
 			})

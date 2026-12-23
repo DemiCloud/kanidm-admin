@@ -56,6 +56,9 @@ func (r *Root) editCluster(name string) {
 		if err := r.saveConfig(next); err != nil {
 			return err.Error()
 		}
+		if existing && (cl.URL != old.URL || cl.Name != old.Name) {
+			r.forgetHistory(old.Name)
+		}
 		active, _, _ := r.snapshot()
 		if active == "" || (existing && active == old.Name) {
 			r.Connect(cl)
@@ -79,7 +82,9 @@ func (r *Root) removeCluster(name string) {
 		}
 		if err := r.saveConfig(next); err != nil {
 			r.app.Alert("Remove cluster failed", err.Error())
+			return
 		}
+		r.forgetHistory(name)
 	})
 }
 

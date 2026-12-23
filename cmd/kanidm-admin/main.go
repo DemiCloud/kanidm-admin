@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 
 	"github.com/DemiCloud/DemiGlass/ui"
 	"github.com/DemiCloud/kanidm-admin/internal/app"
@@ -40,6 +41,24 @@ func env(name, def string) string {
 		return v
 	}
 	return def
+}
+
+// bindToken gives the token to one cluster only: the one connected at start,
+// or without one the first connected to. Its URL is what identifies it.
+func bindToken(token string, start config.Cluster, ok bool) func(config.Cluster) string {
+	var once sync.Once
+	url := start.URL
+	return func(cl config.Cluster) string {
+		once.Do(func() {
+			if !ok {
+				url = cl.URL
+			}
+		})
+		if cl.URL != url {
+			return ""
+		}
+		return token
+	}
 }
 
 func run(args []string) error {
@@ -84,8 +103,10 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	start, ok := cfg.DefaultCluster()
+	tokenOf := bindToken(token, start, ok)
 	connect := func(cl config.Cluster) (*kanidm.Client, error) {
-		return kanidm.New(kanidm.Options{BaseURL: cl.URL, Nodes: cl.Nodes, CAPath: cl.CA, Token: token, Insecure: *insecure})
+		return kanidm.New(kanidm.Options{BaseURL: cl.URL, Nodes: cl.Nodes, CAPath: cl.CA, Token: tokenOf(cl), Insecure: *insecure})
 	}
 	if *tui {
 		os.Setenv("DEMIGLASS_BACKEND", "tui")

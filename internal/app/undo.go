@@ -30,11 +30,13 @@ type reversible func(ctx context.Context, c *kanidm.Client) (back call, err erro
 // record runs a change like run, and adds it to the undo history.
 func (r *Root) record(cluster, what string, do reversible, done func()) {
 	var back call
+	at, _ := r.cfg.Cluster(cluster)
 	r.run(cluster, what, true, func(ctx context.Context, c *kanidm.Client) (err error) {
 		back, err = do(ctx, c)
 		return err
 	}, func() {
-		if back != nil {
+		// The cluster may have been edited or removed while this ran.
+		if now, _ := r.cfg.Cluster(cluster); back != nil && now.URL == at.URL {
 			r.history = append(r.history, &change{cluster, what, back})
 			r.history = r.history[max(0, len(r.history)-historyLimit):]
 		}
@@ -42,6 +44,12 @@ func (r *Root) record(cluster, what string, do reversible, done func()) {
 			done()
 		}
 	})
+}
+
+// forgetHistory drops what could be undone on a cluster, whose name may from
+// now on stand for another server.
+func (r *Root) forgetHistory(cluster string) {
+	r.history = slices.DeleteFunc(r.history, func(c *change) bool { return c.cluster == cluster })
 }
 
 // lastChange is the newest change made on the active cluster.
@@ -234,7 +242,8 @@ func sshKeyChange(kind, id, tag string, write call) reversible {
 }
 
 // scopeMapChange is for the map of one group, named with or without domain.
-func scopeMapChange(uuid, name, group string, sup bool, write call) reversible {
+// The client is read by uuid, and undo writes to the name it has by then.
+func scopeMapChange(uuid, group string, sup bool, write call) reversible {
 	a := "oauth2_rs_scope_map"
 	if sup {
 		a = "oauth2_rs_sup_scope_map"
@@ -251,6 +260,10 @@ func scopeMapChange(uuid, name, group string, sup bool, write call) reversible {
 		}
 		return "", err
 	}, func(ctx context.Context, c *kanidm.Client, scopes string) error {
+		_, name, err := attrsOf(ctx, c, kanidm.OAuth2, uuid, nil) // it may have been renamed
+		if err != nil {
+			return err
+		}
 		if scopes == "" {
 			return c.DeleteScopeMap(ctx, name, group, sup)
 		}

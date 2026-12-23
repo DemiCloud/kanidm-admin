@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	_ "image/gif" // the formats a preview can show
 	_ "image/jpeg"
@@ -226,6 +227,9 @@ func (d *clientDialog) upload() {
 		if err != nil {
 			return err
 		}
+		if tooLarge(data) {
+			return fmt.Errorf("the image is larger than %d x %d pixels", maxImageSide, maxImageSide)
+		}
 		return c.SetImage(ctx, name, file, data)
 	}, func() {
 		d.src.set("")
@@ -240,7 +244,20 @@ type clientPreview struct {
 	note string
 }
 
+// maxImageSide is the widest and tallest image the server takes.
+const maxImageSide = 1024
+
+// tooLarge reads only the header, so that a small file claiming a huge picture
+// is never decoded. What has no header here (SVG) is left to the server.
+func tooLarge(data []byte) bool {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	return err == nil && (cfg.Width > maxImageSide || cfg.Height > maxImageSide)
+}
+
 func decodePreview(data []byte) clientPreview {
+	if tooLarge(data) {
+		return clientPreview{note: "Image too large to preview"}
+	}
 	img, _, err := image.Decode(bytes.NewReader(data))
 	switch {
 	case err == nil:

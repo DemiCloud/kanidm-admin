@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -79,27 +81,42 @@ func parseClaimMap(v string) (claimMap, bool) {
 }
 
 // claimMapChange is for one group's values of one claim, with the claim's
-// join, which undo puts back as "join value...".
-func claimMapChange(uuid, rs, claim, group string, write call) reversible {
+// join. The client is read by uuid, and undo writes to the name it has by then.
+func claimMapChange(uuid, claim, group string, write call) reversible {
+	type saved struct { // as JSON: a value may hold spaces
+		Join   string
+		Values []string
+	}
 	return valueChange(func(ctx context.Context, c *kanidm.Client) (string, error) {
 		e, err := clientEntry(ctx, c, uuid)
 		for _, v := range e.Attrs[claimMapAttr] {
 			m, ok := parseClaimMap(v)
 			if short, _, _ := strings.Cut(m.group, "@"); ok && m.claim == claim && (m.group == group || short == group) {
 				slices.Sort(m.values)
-				return m.join + " " + strings.Join(m.values, " "), nil
+				b, err := json.Marshal(saved{m.join, m.values})
+				return string(b), err
 			}
 		}
 		return "", err
 	}, func(ctx context.Context, c *kanidm.Client, was string) error {
+		_, rs, err := attrsOf(ctx, c, kanidm.OAuth2, uuid, nil) // it may have been renamed
+		if err != nil {
+			return err
+		}
 		if was == "" {
 			return c.DeleteClaimMap(ctx, rs, claim, group)
 		}
-		f := strings.Fields(was)
-		if err := c.SetClaimMap(ctx, rs, claim, group, f[1:]); err != nil {
+		var s saved
+		if err := json.Unmarshal([]byte(was), &s); err != nil {
 			return err
 		}
-		return c.SetClaimJoin(ctx, rs, claim, f[0])
+		if len(s.Values) == 0 {
+			return c.DeleteClaimMap(ctx, rs, claim, group)
+		}
+		if err := c.SetClaimMap(ctx, rs, claim, group, s.Values); err != nil || s.Join == "" {
+			return err
+		}
+		return c.SetClaimJoin(ctx, rs, claim, s.Join)
 	}, write)
 }
 
@@ -128,7 +145,7 @@ func (r *Root) claimMaps(cluster string, e kanidm.Entry) *manager {
 					return "Claim, group and values are required."
 				}
 				j := join.val()
-				r.record(cluster, "Set claim map", claimMapChange(uuid, name, cl, g, func(ctx context.Context, c *kanidm.Client) error {
+				r.record(cluster, "Set claim map", claimMapChange(uuid, cl, g, func(ctx context.Context, c *kanidm.Client) error {
 					if err := c.SetClaimMap(ctx, name, cl, g, v); err != nil || j == "" {
 						return err
 					}
@@ -140,7 +157,7 @@ func (r *Root) claimMaps(cluster string, e kanidm.Entry) *manager {
 		func(key string) {
 			claim, group, _ := strings.Cut(key, " ")
 			r.app.ConfirmDanger("Remove claim map", "Remove "+claim+" for "+group+" from "+name+" on "+cluster+"?", "Remove", func() {
-				r.record(cluster, "Remove claim map", claimMapChange(uuid, name, claim, group, func(ctx context.Context, c *kanidm.Client) error {
+				r.record(cluster, "Remove claim map", claimMapChange(uuid, claim, group, func(ctx context.Context, c *kanidm.Client) error {
 					return c.DeleteClaimMap(ctx, name, claim, group)
 				}), nil)
 			})
@@ -150,8 +167,20 @@ func (r *Root) claimMaps(cluster string, e kanidm.Entry) *manager {
 // imageExts gives a file name to an image whose address has none.
 var imageExts = map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp", "image/svg+xml": ".svg"}
 
-// loadImage reads the image at a path or an http(s) URL, up to a byte more
-// than the server takes, and names it by its type.
+// imageClient fetches images from the web. Not the API client: the token must
+// not go to another host.
+var imageClient = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	switch {
+	case req.URL.Scheme != "https":
+		return errors.New("redirected to an address that is not https")
+	case len(via) >= 10:
+		return errors.New("too many redirects")
+	}
+	return nil
+}}
+
+// loadImage reads the image at a path or an https URL, up to a byte more than
+// the server takes, and names it by its type.
 func loadImage(ctx context.Context, from string) (name string, data []byte, err error) {
 	u, err := url.Parse(from)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
@@ -172,12 +201,14 @@ func loadImage(ctx context.Context, from string) (name string, data []byte, err 
 		data, err = io.ReadAll(io.LimitReader(f, kanidm.MaxImage+1))
 		return from, data, err
 	}
-	// Not the API client: the token must not go to another host.
+	if u.Scheme != "https" {
+		return "", nil, errors.New("the image address must be https")
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, from, nil)
 	if err != nil {
 		return "", nil, err
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := imageClient.Do(req)
 	if err != nil {
 		return "", nil, err
 	}

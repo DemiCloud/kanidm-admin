@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -57,6 +59,12 @@ func (c *Client) order(pinned bool) []int {
 // roundTrip sends one request, moving to another node when the URL in use is
 // down. A login step (it carries sessionHeader) is pinned to the URL in use. A write is only resent if it never reached a server.
 func (c *Client) roundTrip(ctx context.Context, method, path string, hdr map[string]string, body []byte) (*http.Response, error) {
+	// Escaping leaves these alone, and a server or proxy would resolve them.
+	for _, seg := range strings.Split(path, "/") {
+		if seg == "." || seg == ".." {
+			return nil, fmt.Errorf("kanidm: %q is not a valid name or id", seg)
+		}
+	}
 	order := c.order(hdr[sessionHeader] != "")
 	for n, i := range order {
 		var rd io.Reader
@@ -94,10 +102,23 @@ func (c *Client) roundTrip(ctx context.Context, method, path string, hdr map[str
 			c.route.cur = i
 			c.route.cert = certificate(resp)
 			c.route.mu.Unlock()
+			if resp.StatusCode/100 == 3 {
+				resp.Body.Close()
+				return nil, redirected(resp)
+			}
 			return resp, nil
 		}
 	}
 	return nil, errors.New("kanidm: no URL to try")
+}
+
+// redirected is the error for a redirect, which is never followed.
+func redirected(resp *http.Response) error {
+	to := "elsewhere"
+	if u, err := resp.Location(); err == nil {
+		to = u.Scheme + "://" + u.Host
+	}
+	return &Error{Status: resp.StatusCode, Body: "redirect to " + to + " not followed; check the server URL"}
 }
 
 func down(status int) bool {

@@ -69,13 +69,23 @@ func TestParseClaimMap(t *testing.T) {
 }
 
 func TestLoadImage(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("fetched over plain http")
+	}))
+	defer plain.Close()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" {
 			t.Error("image fetch carried credentials")
 		}
 		switch r.URL.Path {
 		case "/logo":
 			w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
+		case "/down":
+			http.Redirect(w, r, plain.URL+"/logo", http.StatusFound)
+			return
+		case "/moved":
+			http.Redirect(w, r, "/logo", http.StatusFound)
+			return
 		case "/page":
 			w.Header().Set("Content-Type", "text/html")
 		default:
@@ -84,6 +94,9 @@ func TestLoadImage(t *testing.T) {
 		w.Write([]byte("<svg/>"))
 	}))
 	defer srv.Close()
+	old := imageClient.Transport
+	imageClient.Transport = srv.Client().Transport
+	defer func() { imageClient.Transport = old }()
 	file := filepath.Join(t.TempDir(), "my logo.png")
 	if err := os.WriteFile(file, []byte("png"), 0o600); err != nil {
 		t.Fatal(err)
@@ -92,6 +105,9 @@ func TestLoadImage(t *testing.T) {
 		{file, file, "png"},
 		{"file://" + filepath.ToSlash(file), file, "png"},
 		{srv.URL + "/logo", "image.svg", "<svg/>"},
+		{srv.URL + "/moved", "image.svg", "<svg/>"},
+		{srv.URL + "/down", "", ""},
+		{plain.URL + "/logo", "", ""},
 		{srv.URL + "/page", "", ""},
 		{srv.URL + "/gone", "", ""},
 	}

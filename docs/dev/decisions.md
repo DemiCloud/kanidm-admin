@@ -20,7 +20,13 @@ DemiGlass is pre-1.0 and changes without notice, so `go.mod` pins a tag or pushe
 
 ## Token handling
 
-Tokens come from `--token-file` or the environment, never a flag (visible in `ps`). Interactive login (password, TOTP, passkey) happens in the app. Session tokens are held in memory unless the config sets `cache = true`: then read-only sessions are also kept in `state/sessions.bin`, encrypted (see "Secrets at rest"). Write-mode tokens are never written.\n\nServer URLs must be `https://`, both when the config loads and in the cluster editor: passwords and tokens go to them.
+Tokens come from `--token-file` or the environment, never a flag (visible in `ps`). Interactive login (password, TOTP, passkey) happens in the app. Session tokens are held in memory unless the config sets `cache = true`: then read-only sessions are also kept in `state/sessions.bin`, encrypted (see "Secrets at rest"). Write-mode tokens are never written, and neither is a session that can already write at sign-in (server-generated passwords such as `idm_admin`'s).
+
+A `--token-file` or environment token is bound to one cluster: the default one, else the first connected. Switching clusters must not hand it to another server.
+
+Redirects are not followed by the API client: a token or password would travel with them. Image addresses must be `https://` and may only redirect to `https://`.
+
+Server URLs must be `https://`, both when the config loads and in the cluster editor: passwords and tokens go to them.
 
 ## Secrets at rest: OS keyring
 
@@ -35,4 +41,4 @@ Config is what the user writes; state is what the app records. State goes in `st
 
 ## Undo history is memory-only
 
-Edit > Undo (Ctrl+Z) reverses writes made in this run; the list is not saved, so nothing about entries lands on disk. Undo reads the entry again first and refuses if the values are no longer what this app wrote. Not recorded: passwords, secrets, tokens, reset links, POSIX settings, the password badlist, sync accounts and reviving from the recycle bin.
+Edit > Undo (Ctrl+Z) reverses writes made in this run; the list is not saved, so nothing about entries lands on disk. Undo reads the entry again first and refuses if the values are no longer what this app wrote. Not recorded: passwords, secrets, tokens, reset links, POSIX settings, the password badlist, sync accounts and reviving from the recycle bin. Editing a cluster's name or URL, or removing it, drops its history.

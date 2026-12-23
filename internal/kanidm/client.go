@@ -71,7 +71,10 @@ func New(opts Options) (*Client, error) {
 			TLSClientConfig: tc,
 			Proxy:           http.ProxyFromEnvironment,
 			DialContext:     (&net.Dialer{Timeout: 4 * time.Second}).DialContext,
-		}},
+		},
+			// A redirect would take the token or a password elsewhere.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
 	}, nil
 }
 
