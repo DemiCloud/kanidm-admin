@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/DemiCloud/DemiBase/webauthn"
 	"github.com/DemiCloud/DemiGlass/ui"
 	"github.com/DemiCloud/kanidm-admin/internal/config"
 	"github.com/DemiCloud/kanidm-admin/internal/kanidm"
@@ -63,6 +64,9 @@ type Root struct {
 func New(connect Connector, cfg *config.Config) *Root {
 	r := &Root{connect: connect, cfg: cfg}
 	r.prefs = r.readState()
+	if webauthn.Available() {
+		r.assert = webauthn.Get
+	}
 	return r
 }
 

@@ -54,7 +54,9 @@ make windows    # build/kanidm-admin.exe
    `https://idm.example.com`.
 3. Sign in with your username, password and, if enabled, one-time code.
 
-Passkey sign-in is not supported.
+On Windows you can also sign in with a passkey or security key: enter your
+username, leave the password empty and follow the Windows prompt. Passkey sign-in
+is not yet available on Linux.
 
 ## Documentation
 
