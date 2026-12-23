@@ -273,6 +273,9 @@ func (f *formView) Draw(c *ui.Canvas, r ui.Rect) {
 	for _, b := range f.buttons {
 		x += c.Button(b.label, x, y, 0, b.do) + c.Cols(8, 1)
 	}
+	if len(f.buttons) > 0 {
+		y += c.RowHeight() + c.Rows(6, 0)
+	}
 	for _, line := range c.Wrap(f.note, r.W, 14) {
 		c.Text(line, r.X, y, 14, false, th.Text)
 		y += c.RowHeight()

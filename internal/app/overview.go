@@ -376,7 +376,7 @@ func (o *overview) Draw(c *ui.Canvas, rect ui.Rect) {
 			}
 		}
 		if label, _ := button(s.title); label != "" {
-			h += c.Rows(8, 0) + c.RowHeight()
+			h += c.Rows(12, 1) + c.RowHeight()
 		}
 		k := ui.Card{Title: s.title, Image: s.icon}
 		return k.Height(c, h)
@@ -429,8 +429,11 @@ func (o *overview) Draw(c *ui.Canvas, rect ui.Rect) {
 			}
 			cy += lineHeight(c)
 		}
-		if label, do := button(s.title); label != "" && cy+c.Rows(8, 0)+c.RowHeight() <= in.Y+in.H {
-			c.Button(label, in.X, cy+c.Rows(8, 0), 0, do)
+		if label, do := button(s.title); label != "" && cy+c.Rows(12, 1)+c.RowHeight() <= in.Y+in.H {
+			// A rule, so the button is not read as part of the last group.
+			cy += c.Rows(12, 1)
+			ui.Separator{}.Draw(c, in.X, cy-c.Rows(7, 1), in.W)
+			c.Button(label, in.X, cy, 0, do)
 		}
 		if !paired {
 			y += ch + gapY

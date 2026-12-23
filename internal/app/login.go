@@ -40,6 +40,8 @@ func authenticate(ctx context.Context, c *kanidm.Client, user, pass, code string
 	switch {
 	case assert != nil && pass == "" && has(st.Choose, "passkey"):
 		mech = "passkey"
+	case assert != nil && pass == "" && code == "":
+		return "", errors.New("this account has no passkey: enter the password")
 	case code != "" && notTOTP != nil && has(st.Choose, "passwordbackupcode"):
 		mech = "passwordbackupcode"
 	case code != "" && has(st.Choose, "passwordmfa"):
@@ -117,9 +119,6 @@ func (r *Root) signIn(title, note string, privileged bool, done func()) {
 	otp := text("One-time code", "", "only if enabled")
 	user, pass, code := &name.field, &secret.field, &otp.field
 	assert := r.assert
-	if assert != nil && note == "" {
-		note = "Leave the password empty to use a passkey."
-	}
 	form := &formView{inputs: []*input{name, secret, otp}, note: note}
 	if user.Text != "" {
 		form.first = 1
@@ -159,7 +158,19 @@ func (r *Root) signIn(title, note string, privileged bool, done func()) {
 		}()
 	}
 	pass.OnEnter, code.OnEnter, user.OnEnter = submit, submit, submit
-	d = &ui.Dialog{Title: title, Body: form, BodySize: ui.Size{W: 440, H: formHeight(3) + 40}} // room for progress or an error
+	rows := 3
+	if assert != nil {
+		rows++
+		form.buttons = []button{{"Sign in with passkey", func() {
+			if strings.TrimSpace(user.Text) == "" {
+				form.note = "Enter your username first."
+				return
+			}
+			pass.Text, code.Text = "", ""
+			submit()
+		}}}
+	}
+	d = &ui.Dialog{Title: title, Body: form, BodySize: ui.Size{W: 440, H: formHeight(rows) + 40}} // room for progress or an error
 	d.Right = []ui.DialogButton{
 		{Label: "Cancel", Cancel: true},
 		{Label: "OK", Default: true, Keep: true, Do: submit},
