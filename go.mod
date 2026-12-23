@@ -24,5 +24,5 @@ require (
 
 require (
 	github.com/DemiCloud/DemiBase v0.10.0
-	github.com/DemiCloud/DemiGlass v0.22.4
+	github.com/DemiCloud/DemiGlass v0.22.5
 )
