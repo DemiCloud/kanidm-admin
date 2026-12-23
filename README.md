@@ -18,7 +18,7 @@ The binary includes both backends. It opens a window; `--tui` (or `DEMIGLASS_BAC
 
 Add clusters with File > Add cluster, or see the wiki for the config file. `--token-file FILE` (or `KANIDM_TOKEN_FILE`) uses an API token instead of signing in; `--insecure` skips certificate verification (development only).
 
-Requires Go 1.26+. Prebuilt Linux and Windows binaries are on the [releases page](https://github.com/DemiCloud/kanidm-admin/releases).
+Requires Go 1.26+. Prebuilt Linux and Windows binaries, each with a CycloneDX SBOM, are on the [releases page](https://github.com/DemiCloud/kanidm-admin/releases).
 
 ## License
 

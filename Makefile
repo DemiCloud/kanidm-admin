@@ -4,19 +4,13 @@ VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 # -tags tui puts the terminal backend into the same binary as the window.
 TAGS            := tui
 LDFLAGS         := -X main.version=$(VERSION)
-RELEASE_LDFLAGS := -s -w $(LDFLAGS)
-
-# Target platforms for `make release`
-PLATFORMS := linux/amd64 windows/amd64
+WINDOWS_LDFLAGS := -H=windowsgui
 
 # Where `make deploy` copies test builds
 DEPLOY_DIR ?= /mnt/d/tools/kanidm-admin
 
-.PHONY: help build windows run tui deploy fmt vet test release clean
-
-help: ## Show this help
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
-		| awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
+.DEFAULT_GOAL := help
+.PHONY: build windows run tui deploy fmt vet test
 
 build: ## Build for this host -> build/
 	mkdir -p build
@@ -59,16 +53,6 @@ vet: ## Run go vet (with and without the tui tag)
 test: ## Run the tests
 	go test -tags $(TAGS) ./...
 
-release: clean ## Stripped, trimpath builds + checksums -> dist/
-	mkdir -p dist
-	@set -e; for p in $(PLATFORMS); do \
-		os=$${p%/*}; arch=$${p#*/}; ext=; gui=; \
-		if [ $$os = windows ]; then ext=.exe; gui=-H=windowsgui; fi; \
-		echo "  $$os/$$arch"; \
-		GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 go build -trimpath -tags $(TAGS) \
-			-ldflags "$(RELEASE_LDFLAGS) $$gui" -o dist/$(NAME)_$${os}_$${arch}$$ext ./cmd/$(NAME); \
-	done
-	cd dist && sha256sum * > checksums.txt
-
-clean: ## Remove build/ and dist/
-	rm -rf build dist
+# help, release (binaries, SBOMs, checksums) and clean
+DEMIBASE := github.com/DemiCloud/DemiBase
+include $(shell go mod download $(DEMIBASE) && go list -m -f '{{.Dir}}' $(DEMIBASE))/mk/release.mk
