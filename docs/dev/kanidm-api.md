@@ -1,6 +1,6 @@
 # KanIDM API facts
 
-Verified against the KanIDM docs (`book/src`) and source (`proto`, `server/core/src/https`) at 1.13.0-dev. Re-check against the server version in use; the API is versioned `/v1` but still moves.
+Verified against the KanIDM docs (`book/src`) and source (`proto`, `server/core/src/https`) at 1.13.0-dev. Re-check against the server version in use; the API is versioned `/v1` but still moves. `make compat` checks the calls against throwaway servers (1.11.2 and 1.12.4 pass; `VERSIONS="..."` picks others). Those releases send no `X-KANIDM-VERSION` on `/status`.
 
 ## Transport
 
@@ -34,7 +34,7 @@ Ids in paths are name, SPN or uuid; prefer uuid.
 | Service accounts | `/v1/service_account`, `.../{id}`, `.../_api_token[/{token_id}]`, `.../_credential/_generate`, `.../_into_person` |
 | Groups | `/v1/group`, `/v1/group/{id}`, `.../_attr/member`, `.../_unix` (POSIX) |
 | OAuth2 clients | `/v1/oauth2` (`/_basic`, `/_public` to create), `/v1/oauth2/{rs}`, `.../_basic_secret`, `.../_scopemap/{group}`, `.../_sup_scopemap/{group}`, `.../_claimmap/...`, `.../_image` |
-| Recycle bin | `/v1/recycle_bin`, `.../{id}`, `.../{id}/_revive` (deleted entries kept up to a week) |
+| Recycle bin | `/v1/recycle_bin`, `.../{id}`, `.../{id}/_revive` (deleted entries kept up to a week); only `idm_recycle_bin_admins` sees any, for anyone else the list is empty, not a 403 (`admin` is in it, `idm_admin` is not) |
 | System | `/v1/domain` (unused: domain settings are out of scope), `/v1/system/_attr/{attr}` (denied names, password badlist), `/v1/schema` |
 | Sync | `/v1/sync_account` and friends (FreeIPA/LDAP import) |
 | Raw | `/v1/raw/{create,search,modify,delete}` (generic entries; avoid) |

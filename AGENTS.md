@@ -28,7 +28,8 @@ a terminal. It talks to the server's REST API (`/v1/...`) only.
 - DemiGlass is pre-1.0 and unstable; `go.mod` pins a pushed commit or tag. To
   work against `../DemiGlass`, add a `replace` locally and never commit it.
 - Help output is man-page brief: description, usage, one-line flags.
-- Tests are table-driven; fake servers use `httptest`, never a real KanIDM.
+- Tests are table-driven; fake servers use `httptest`. Never test against a real
+  deployment; `make compat` runs opt-in tests on a throwaway loopback server.
 
 ## Commands
 

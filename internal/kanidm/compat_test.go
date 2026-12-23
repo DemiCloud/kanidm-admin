@@ -1,0 +1,150 @@
+//go:build compat
+
+// The compatibility test changes a real server. scripts/compat.sh starts a
+// throwaway one and runs it (make compat); it refuses any host but loopback.
+
+package kanidm
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+const testSSHKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMKmH7A3D1PbKNc0X1RY1uPVlvyAHBo7Yn6pXbZb8Y2n alice@example.com"
+
+func compatClient(t *testing.T, ctx context.Context, name, passwordEnv string) *Client {
+	t.Helper()
+	base := os.Getenv("KANIDM_COMPAT_URL")
+	u, err := url.Parse(base)
+	if err != nil || u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1" {
+		t.Fatalf("KANIDM_COMPAT_URL must be a throwaway server on loopback, got %q", base)
+	}
+	password, err := os.ReadFile(os.Getenv(passwordEnv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := New(Options{BaseURL: base, CAPath: os.Getenv("KANIDM_COMPAT_CA")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _, err := c.StartAuth(ctx, name, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = a.Begin(ctx, "password"); err != nil {
+		t.Fatal(err)
+	}
+	st, err := a.Cred(ctx, "password", strings.TrimSpace(string(password)))
+	if err != nil || !st.Finished {
+		t.Fatalf("sign-in: %v %s", err, st.Denied)
+	}
+	return c.WithToken(st.Token)
+}
+
+// TestCompat makes the calls the app makes, in an order an empty directory
+// allows. The steps build on each other, so it stops at the first failure.
+func TestCompat(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c := compatClient(t, ctx, "idm_admin", "KANIDM_COMPAT_PASSWORD_FILE")
+	// The recycle bin is for idm_recycle_bin_admins, which idm_admin is not in.
+	admin := compatClient(t, ctx, "admin", "KANIDM_COMPAT_ADMIN_PASSWORD_FILE")
+
+	// find returns the uuid of the listed entry whose attr is value.
+	find := func(list func(context.Context) ([]Entry, error), attr, value string) (string, error) {
+		all, err := list(ctx)
+		if err != nil {
+			return "", err
+		}
+		for _, e := range all {
+			if e.Get(attr) == value {
+				return e.Get("uuid"), nil
+			}
+		}
+		return "", fmt.Errorf("%s is not listed", value)
+	}
+	var alice, team, bot string // uuids
+	const app = "wiki"          // OAuth2 routes take the name
+
+	steps := []struct {
+		name string
+		do   func() error
+	}{
+		{"status", func() error { v, err := c.Status(ctx); t.Log("server", v); return err }},
+		{"self", func() error { _, err := c.Self(ctx); return err }},
+		{"create person", func() error {
+			return c.Create(ctx, Person, Attrs{"name": {"alice"}, "displayname": {"Alice"}})
+		}},
+		{"list people", func() (err error) { alice, err = find(c.Persons, "name", "alice"); return err }},
+		{"create group", func() error { return c.Create(ctx, Group, Attrs{"name": {"team"}}) }},
+		{"list groups", func() (err error) { team, err = find(c.Groups, "name", "team"); return err }},
+		{"patch person", func() error { return c.Patch(ctx, Person, alice, Attrs{"displayname": {"Alice A"}}) }},
+		{"set attribute", func() error { return c.SetAttr(ctx, Person, alice, "mail", "alice@example.com") }},
+		{"add member", func() error { return c.AddAttr(ctx, Group, team, "member", "alice") }},
+		{"read members", func() error {
+			m, err := c.Attr(ctx, Group, team, "member")
+			if err == nil && !slices.Contains(m, "alice@localhost") {
+				err = fmt.Errorf("members: %v", m)
+			}
+			return err
+		}},
+		{"remove member", func() error { return c.RemoveAttr(ctx, Group, team, "member", "alice") }},
+		{"posix group", func() error { return c.UnixExtend(ctx, Group, team, nil, "") }},
+		{"posix person", func() error { return c.UnixExtend(ctx, Person, alice, nil, "/bin/sh") }},
+		{"posix password", func() error { return c.SetUnixPassword(ctx, alice, "a long throwaway passphrase 42") }},
+		{"remove posix person", func() error { return c.UnixRemove(ctx, Person, alice) }},
+		{"remove posix group", func() error { return c.UnixRemove(ctx, Group, team) }},
+		{"add ssh key", func() error { return c.AddSSHKey(ctx, Person, alice, "laptop", testSSHKey) }},
+		{"delete ssh key", func() error { return c.DeleteSSHKey(ctx, Person, alice, "laptop") }},
+		{"credentials", func() error { _, err := c.Credentials(ctx, alice); return err }},
+		{"reset link", func() error { _, err := c.ResetIntent(ctx, alice, 600); return err }},
+		{"create service account", func() error {
+			return c.Create(ctx, ServiceAccount, Attrs{"name": {"bot"}, "displayname": {"Bot"}, "entry_managed_by": {"idm_admins"}})
+		}},
+		{"list service accounts", func() (err error) { bot, err = find(c.ServiceAccounts, "name", "bot"); return err }},
+		{"generate password", func() error { _, err := c.GeneratePassword(ctx, bot); return err }},
+		{"api token", func() error {
+			if _, err := c.NewAPIToken(ctx, bot, "test", 0, false); err != nil {
+				return err
+			}
+			tokens, err := c.APITokens(ctx, bot)
+			if err != nil {
+				return err
+			}
+			if len(tokens) != 1 {
+				return errors.New("want one token listed")
+			}
+			return c.DeleteAPIToken(ctx, bot, tokens[0].TokenID)
+		}},
+		{"create client", func() error {
+			return c.CreateOAuth2(ctx, false, Attrs{
+				"name": {app}, "displayname": {"Wiki"},
+				"oauth2_rs_origin_landing": {"https://wiki.example.com"}, "oauth2_strict_redirect_uri": {"true"},
+			})
+		}},
+		{"list clients", func() error { _, err := find(c.OAuth2Clients, "name", app); return err }},
+		{"patch client", func() error { return c.Patch(ctx, OAuth2, app, Attrs{"displayname": {"Team wiki"}}) }},
+		{"scope map", func() error { return c.SetScopeMap(ctx, app, "team", false, []string{"openid"}) }},
+		{"delete scope map", func() error { return c.DeleteScopeMap(ctx, app, "team", false) }},
+		{"client secret", func() error { _, err := c.BasicSecret(ctx, app); return err }},
+		{"reset client secret", func() error { return c.ResetBasicSecret(ctx, app) }},
+		{"delete client", func() error { return c.Delete(ctx, OAuth2, app) }},
+		{"delete person", func() error { return c.Delete(ctx, Person, alice) }},
+		{"recycle bin", func() error { _, err := find(admin.RecycleBin, "uuid", alice); return err }},
+		{"revive", func() error { return admin.Revive(ctx, alice) }},
+		{"revived", func() error { _, err := find(c.Persons, "uuid", alice); return err }},
+	}
+	for _, s := range steps {
+		if err := s.do(); err != nil {
+			t.Fatalf("%s: %v", s.name, err)
+		}
+		t.Log("ok", s.name)
+	}
+}

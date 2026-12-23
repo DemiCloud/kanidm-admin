@@ -10,7 +10,7 @@ WINDOWS_LDFLAGS := -H=windowsgui
 DEPLOY_DIR ?= /mnt/d/tools/kanidm-admin
 
 .DEFAULT_GOAL := help
-.PHONY: build windows run tui deploy fmt vet test
+.PHONY: build windows run tui deploy fmt vet test compat
 
 build: ## Build for this host -> build/
 	mkdir -p build
@@ -52,6 +52,11 @@ vet: ## Run go vet (with and without the tui tag)
 
 test: ## Run the tests
 	go test -tags $(TAGS) ./...
+
+VERSIONS ?= 1.12.4
+
+compat: ## Test against throwaway Kanidm servers on loopback (downloads them)
+	scripts/compat.sh $(VERSIONS)
 
 # help, release (binaries, SBOMs, checksums) and clean
 DEMIBASE := github.com/DemiCloud/DemiBase
