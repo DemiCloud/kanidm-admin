@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/DemiCloud/DemiBase/bom"
 	"github.com/DemiCloud/DemiGlass/ui"
 )
 
@@ -102,6 +103,7 @@ func (r *Root) menus() []ui.Menu {
 		{Label: "&Help", Items: []ui.MenuItem{
 			{Label: "Connection &status", Do: r.status},
 			{Separator: true},
+			{Label: "Software &bill of materials", Do: r.sbom},
 			{Label: "&About Kanidm Admin", Do: r.about},
 		}},
 	}
@@ -200,6 +202,15 @@ func (r *Root) viewMenu() []ui.MenuItem {
 		ui.MenuItem{Label: "Show &built-in entries", Checked: r.prefs.BuiltIns, Do: flip(&r.prefs.BuiltIns)},
 		ui.MenuItem{Label: "Group &tree", Checked: r.prefs.GroupTree, Do: flip(&r.prefs.GroupTree)},
 	)
+}
+
+// sbom shows what the running program is built from.
+func (r *Root) sbom() {
+	var b strings.Builder
+	for _, c := range bom.List(bom.Component{Name: "Kanidm Admin", Version: r.Version}) {
+		fmt.Fprintf(&b, "%s %s\n", c.Name, c.Version)
+	}
+	r.app.Alert("Software bill of materials", strings.TrimSpace(b.String()))
 }
 
 func (r *Root) about() {

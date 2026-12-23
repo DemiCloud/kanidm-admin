@@ -17,11 +17,11 @@ func (r *Root) editCluster(name string) {
 	}
 	n := text("Name", old.Name, "home")
 	u := text("URL", old.URL, "https://idm.example.com")
-	nodes := text("Node URLs", strings.Join(old.Nodes, " "), "optional host names, separated by spaces")
+	nodes := text("Node URLs", strings.Join(old.Nodes, " "), "optional host names, separated by spaces").help("The individual replica servers behind the URL.")
 	ca := text("CA file", old.CA, "optional PEM, for a private CA")
 	user := text("Sign in as", r.cfg.User, "optional, all clusters")
-	def := toggle("Connect at start", existing && r.cfg.Default == old.Name)
-	keep := toggle("Keep me signed in", r.cfg.Cache)
+	def := toggle("Connect at start", existing && r.cfg.Default == old.Name).help("Open this server when Kanidm Admin starts.")
+	keep := toggle("Keep me signed in", r.cfg.Cache).help("Store the session on this computer, so starting again asks for no password until it expires. Applies to all clusters.")
 	r.form(title, "Save", func() string {
 		cl := config.Cluster{Name: n.val(), URL: strings.TrimRight(u.val(), "/"), Nodes: nodes.list(), CA: ca.val()}
 		if cl.Name == "" || !config.IsHTTPS(cl.URL) {

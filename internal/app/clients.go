@@ -140,8 +140,8 @@ func (r *Root) scopeMaps(cluster string, e kanidm.Entry, sup bool) *manager {
 			return out, err
 		},
 		func() {
-			group := text("Group", "", "developers")
-			scopes := text("Scopes", "openid profile email", "")
+			group := text("Group", "", "developers").help("Members of this group get the scopes.")
+			scopes := text("Scopes", "openid profile email", "").help("What the application may ask for. OpenID Connect needs openid; profile, email and groups add those details; other names are the application's own.")
 			r.form("Set a scope map", "Save", func() string {
 				g, s := group.val(), scopes.list()
 				if g == "" || len(s) == 0 {

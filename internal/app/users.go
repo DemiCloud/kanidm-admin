@@ -543,7 +543,7 @@ func (r *Root) apiTokens(cluster string, now func() kanidm.Entry) *manager {
 		func() {
 			label := text("Label", "", "backup host")
 			expiry := dateInput("Expires", "")
-			write := toggle("Can write", false)
+			write := toggle("Can write", false).help("Let this token change data, not only read it.")
 			r.form("New API token", "Create", func() string {
 				l := label.val()
 				if l == "" {

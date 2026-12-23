@@ -128,14 +128,22 @@ func (r *Root) addMember(cluster string, e kanidm.Entry) {
 var policy = []struct {
 	attr, label, hint string
 	options           []string // a drop-down of these, not text
+	tip               string
 }{
-	{"authsession_expiry", "Session expiry (s)", "seconds", nil},
-	{"privilege_expiry", "Write mode expiry (s)", "seconds", nil},
-	{"auth_password_minimum_length", "Password min length", "characters", nil},
-	{"credential_type_minimum", "Minimum credential", "", []string{"any", "mfa", "passkey", "attested_passkey"}},
-	{"limit_search_max_results", "Search result limit", "entries", nil},
-	{"limit_search_max_filter_test", "Search filter test limit", "entries", nil},
-	{"allow_primary_cred_fallback", "Primary password fallback", "", []string{"true", "false"}},
+	{"authsession_expiry", "Session expiry (s)", "seconds", nil,
+		"How long a sign-in lasts before the user must sign in again."},
+	{"privilege_expiry", "Write mode expiry (s)", "seconds", nil,
+		"How long a session may make changes after the user re-authenticates."},
+	{"auth_password_minimum_length", "Password min length", "characters", nil,
+		"The shortest password members may set."},
+	{"credential_type_minimum", "Minimum credential", "", []string{"any", "mfa", "passkey", "attested_passkey"},
+		"The weakest sign-in members may use. mfa: a second factor or a passkey. attested_passkey: only approved kinds of security key."},
+	{"limit_search_max_results", "Search result limit", "entries", nil,
+		"The most entries one search by a member may return."},
+	{"limit_search_max_filter_test", "Search filter test limit", "entries", nil,
+		"The most entries the server examines for a member's search that no index covers."},
+	{"allow_primary_cred_fallback", "Primary password fallback", "", []string{"true", "false"},
+		"Let members sign in over LDAP with their main password when they have no separate Unix password."},
 }
 
 func (r *Root) savePolicy(cluster string, e kanidm.Entry, want map[string]string) {

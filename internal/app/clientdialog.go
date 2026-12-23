@@ -55,10 +55,10 @@ func (r *Root) openClient(cluster string, e kanidm.Entry) {
 	d := &clientDialog{r: r, cluster: cluster, entry: e, attrs: attributeRows(e)}
 	d.name = text("Name", e.Get("name"), "")
 	d.display = text("Display name", e.Get("displayname"), "")
-	d.landing = text("Landing page", e.Get("oauth2_rs_origin_landing"), "")
+	d.landing = text("Landing page", e.Get("oauth2_rs_origin_landing"), "").help("The application's start page, opened when a user picks it from Kanidm's list of applications.")
 	inputs := []*input{d.name, d.display, d.landing}
 	for _, s := range clientSettings(e) {
-		d.settings = append(d.settings, toggle(s.label, s.on(e)))
+		d.settings = append(d.settings, toggle(s.label, s.on(e)).help(s.tip))
 	}
 	d.details = &formView{inputs: append(inputs, d.settings...)}
 	if !isPublic(e) {

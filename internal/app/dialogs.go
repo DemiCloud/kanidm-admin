@@ -82,6 +82,13 @@ type input struct {
 	multi  *ui.MultiCombo // several of a list, as chips
 	date   *ui.DatePicker // off while sw is
 	orig   string         // the date as loaded, which keeps its time of day
+	tip    string         // what the option is for, shown on hover
+}
+
+// help sets the hover text of a row.
+func (in *input) help(tip string) *input {
+	in.tip = tip
+	return in
 }
 
 func text(label, value, hint string) *input {
@@ -278,6 +285,7 @@ func (f *formView) Draw(c *ui.Canvas, r ui.Rect) {
 			}
 			c.Field(&in.field, r.X+lw, y, w)
 		}
+		c.Tooltip(ui.Rect{X: r.X, Y: y, W: r.W, H: c.RowHeight()}, in.tip)
 		y += c.RowHeight() + c.Rows(6, 0)
 	}
 	if f.grow != nil {

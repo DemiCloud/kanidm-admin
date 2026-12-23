@@ -23,6 +23,7 @@ type clientSetting struct {
 	label, attr string
 	def         bool // the server's answer when the attribute is absent
 	inverted    bool // the attribute says the opposite of the label
+	tip         string
 }
 
 func (s clientSetting) on(e kanidm.Entry) bool {
@@ -48,16 +49,21 @@ func (s clientSetting) values(on bool) []string {
 func clientSettings(e kanidm.Entry) []clientSetting {
 	var out []clientSetting
 	if isPublic(e) {
-		out = []clientSetting{{label: "Allow localhost redirects", attr: "oauth2_allow_localhost_redirect"}}
+		out = []clientSetting{{label: "Allow localhost redirects", attr: "oauth2_allow_localhost_redirect",
+			tip: "Let sign-in return to an application on the user's own computer (http://localhost), as desktop and command line tools do."}}
 	} else {
 		out = []clientSetting{
-			{label: "Require PKCE", attr: "oauth2_allow_insecure_client_disable_pkce", def: true, inverted: true},
-			{label: "Ask users for consent", attr: "oauth2_consent_prompt_enable", def: true},
+			{label: "Require PKCE", attr: "oauth2_allow_insecure_client_disable_pkce", def: true, inverted: true,
+				tip: "The application must prove it started the sign-in it is finishing, so a stolen code is useless. Turn off only for applications that cannot do PKCE."},
+			{label: "Ask users for consent", attr: "oauth2_consent_prompt_enable", def: true,
+				tip: "Show users what the application will receive and let them approve it, at first sign-in and when the scopes change."},
 		}
 	}
 	return append(out,
-		clientSetting{label: "Short usernames", attr: "oauth2_prefer_short_username"},
-		clientSetting{label: "Sign tokens with RS256", attr: "oauth2_jwt_legacy_crypto_enable"})
+		clientSetting{label: "Short usernames", attr: "oauth2_prefer_short_username",
+			tip: "Give the application the username as alice rather than alice@idm.example.com."},
+		clientSetting{label: "Sign tokens with RS256", attr: "oauth2_jwt_legacy_crypto_enable",
+			tip: "Sign tokens with the older RSA method instead of ES256. Turn on only for applications that cannot check ES256 signatures."})
 }
 
 const claimMapAttr = "oauth2_rs_claim_map"
@@ -135,10 +141,10 @@ func (r *Root) claimMaps(cluster string, e kanidm.Entry) *manager {
 			return out, err
 		},
 		func() {
-			claim := text("Claim", "", "role")
-			group := text("Group", "", "developers")
-			values := text("Values", "", "reader writer")
-			join := choice("Join values as", "", []string{"array", "csv", "ssv"})
+			claim := text("Claim", "", "role").help("The name of an extra field put in the application's tokens.")
+			group := text("Group", "", "developers").help("Members of this group get the claim.")
+			values := text("Values", "", "reader writer").help("What the claim holds for members of the group, separated by spaces or commas.")
+			join := choice("Join values as", "", []string{"array", "csv", "ssv"}).help("How several values are sent: a JSON array, or one string separated by commas (csv) or spaces (ssv).")
 			r.form("Set a claim map", "Save", func() string {
 				cl, g, v := claim.val(), group.val(), values.list()
 				if cl == "" || g == "" || len(v) == 0 {
