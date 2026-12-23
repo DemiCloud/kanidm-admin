@@ -283,3 +283,8 @@ func (c *Client) RecycleBin(ctx context.Context) ([]Entry, error) {
 func (c *Client) Revive(ctx context.Context, id string) error {
 	return c.send(ctx, http.MethodPost, json.RawMessage("null"), "recycle_bin", id, "_revive")
 }
+
+// Logout ends the session of the client's token on the server.
+func (c *Client) Logout(ctx context.Context) error {
+	return c.do(ctx, http.MethodGet, apiPath("logout"), nil, nil)
+}

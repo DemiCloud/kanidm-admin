@@ -58,6 +58,9 @@ On Windows you can also sign in with a passkey or security key: enter your
 username, choose **Sign in with passkey** and follow the Windows prompt. Passkey
 sign-in is not yet available on Linux.
 
+**File > Sign out** ends the session on the server and forgets the saved sign-in.
+**File > Disconnect** keeps it, so reconnecting does not ask again.
+
 ## Documentation
 
 - [User guide](https://github.com/DemiCloud/kanidm-admin/wiki)

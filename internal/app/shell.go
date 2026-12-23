@@ -121,8 +121,10 @@ func (r *Root) fileMenu() []ui.MenuItem {
 		conn = []ui.MenuItem{{Label: "No clusters configured", Disabled: true}}
 	}
 	_, known := r.cfg.Cluster(active)
+	_, client := r.signedIn()
 	return []ui.MenuItem{
 		{Label: "&Connect", Sub: conn},
+		{Label: "Sign &out", Disabled: client == nil, Do: r.signOut},
 		{Label: "&Disconnect", Disabled: active == "", Do: r.Disconnect},
 		{Separator: true},
 		{Label: "&Add cluster", Do: func() { r.editCluster("") }},

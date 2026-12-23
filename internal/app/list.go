@@ -186,6 +186,9 @@ func (p *listPage) sync() {
 		p.client, p.loading = client, false
 		if client != nil {
 			p.reload()
+		} else {
+			p.all, p.err = nil, "" // signed out: show nothing of the session
+			p.apply()
 		}
 	}
 }

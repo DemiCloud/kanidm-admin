@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -190,6 +191,46 @@ func (r *Root) signIn(title, note string, privileged bool, done func()) {
 			})
 		}()
 	}
+}
+
+// signOut ends the session: unlike Disconnect, it also has the server drop it
+// and forgets the saved token, so the next connection asks who you are.
+func (r *Root) signOut() {
+	r.mu.Lock()
+	client, active, key, cache := r.client, r.active, r.cacheKey(), r.cache
+	if client == nil {
+		r.mu.Unlock()
+		return
+	}
+	r.client, r.who, r.write = client.WithToken(""), "", false
+	r.mu.Unlock()
+	// Nothing of this session is left for the next one to see or undo.
+	r.managers = nil
+	r.history = slices.DeleteFunc(r.history, func(c *change) bool { return c.cluster == active })
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		tokens := []string{client.Token()}
+		var errs []error
+		if cache != nil {
+			// In write mode the saved token is the earlier read-only one.
+			if saved := cache.Get(key); saved != "" && saved != tokens[0] {
+				tokens = append(tokens, saved)
+			}
+			if err := cache.Put(key, ""); err != nil {
+				errs = append(errs, fmt.Errorf("the saved sign-in was not removed: %w", err))
+			}
+		}
+		for _, t := range tokens {
+			// A session the server already rejects needs no ending.
+			if err := client.WithToken(t).Logout(ctx); err != nil && !kanidm.Rejected(err) {
+				errs = append(errs, fmt.Errorf("the server did not end the session: %w", err))
+			}
+		}
+		if err := errors.Join(errs...); err != nil {
+			r.app.Post(func() { r.app.Alert("Sign out", err.Error()) })
+		}
+	}()
 }
 
 // noKeyring warns that "Keep me signed in" cannot be honoured.

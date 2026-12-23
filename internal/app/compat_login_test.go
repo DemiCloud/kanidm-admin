@@ -65,18 +65,12 @@ func compatHTTP(t *testing.T) *http.Client {
 // compatLogout ends the session of token on the server.
 func compatLogout(t *testing.T, token string) {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodGet, os.Getenv("KANIDM_COMPAT_URL")+"/v1/logout", nil)
+	c, err := kanidm.New(kanidm.Options{BaseURL: os.Getenv("KANIDM_COMPAT_URL"), CAPath: os.Getenv("KANIDM_COMPAT_CA"), Token: token})
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := compatHTTP(t).Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("logout: %d", resp.StatusCode)
+	if err := c.Logout(context.Background()); err != nil {
+		t.Fatalf("logout: %v", err)
 	}
 }
 
