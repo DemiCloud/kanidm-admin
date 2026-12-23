@@ -129,6 +129,18 @@ func claimMapChange(uuid, claim, group string, write call) reversible {
 func (r *Root) claimMaps(cluster string, e kanidm.Entry) *manager {
 	name, uuid := e.Get("name"), e.Get("uuid")
 	columns := []ui.Column{{Title: "Claim", Width: 150}, {Title: "Group", Width: 220}, {Title: "Values", Width: 190}, {Title: "Join", Width: 60}}
+	joinInput := func(value string) *input {
+		return choice("Join values as", value, []string{"array", "csv", "ssv"}).help("How several values are sent: a JSON array, or one string separated by commas (csv) or spaces (ssv). It applies to the whole claim.")
+	}
+	// Setting a group's values replaces them, so an edit needs no removal first.
+	save := func(claim, group string, values []string, join string) {
+		r.record(cluster, "Set claim map", claimMapChange(uuid, claim, group, func(ctx context.Context, c *kanidm.Client) error {
+			if err := c.SetClaimMap(ctx, name, claim, group, values); err != nil || join == "" {
+				return err
+			}
+			return c.SetClaimJoin(ctx, name, claim, join)
+		}), nil)
+	}
 	m := r.newManager(cluster, "Add Claim Map", columns,
 		func(ctx context.Context, c *kanidm.Client) ([]item, error) {
 			got, err := clientEntry(ctx, c, uuid)
@@ -145,19 +157,13 @@ func (r *Root) claimMaps(cluster string, e kanidm.Entry) *manager {
 				claim := text("Claim", "", "role").help("The name of an extra field put in the application's tokens.")
 				group := groupPick(groups).help("Members of this group get the claim.")
 				values := text("Values", "", "reader writer").help("What the claim holds for members of the group, separated by spaces or commas.")
-				join := choice("Join values as", "", []string{"array", "csv", "ssv"}).help("How several values are sent: a JSON array, or one string separated by commas (csv) or spaces (ssv).")
+				join := joinInput("")
 				r.form("Set a claim map", "Save", func() string {
 					cl, g, v := claim.val(), group.val(), values.list()
 					if cl == "" || g == "" || len(v) == 0 {
 						return "Claim, group and values are required."
 					}
-					j := join.val()
-					r.record(cluster, "Set claim map", claimMapChange(uuid, cl, g, func(ctx context.Context, c *kanidm.Client) error {
-						if err := c.SetClaimMap(ctx, name, cl, g, v); err != nil || j == "" {
-							return err
-						}
-						return c.SetClaimJoin(ctx, name, cl, j)
-					}), nil)
+					save(cl, g, v, join.val())
 					return ""
 				}, claim, group, values, join)
 			})
@@ -170,6 +176,26 @@ func (r *Root) claimMaps(cluster string, e kanidm.Entry) *manager {
 				}), nil)
 			})
 		})
+	m.onEdit(func(key string) {
+		claim, group, _ := strings.Cut(key, " ")
+		// Chips, so that a value holding spaces stays one value.
+		values := tags("Values", "type a value", nil).help("What the claim holds for members of the group.")
+		join := joinInput("")
+		for _, it := range m.items {
+			if it.key == key {
+				values.multi.SetValues(strings.Split(it.cols[2], ", "))
+				join = joinInput(it.cols[3])
+			}
+		}
+		r.form("Claim "+claim+" for "+group, "Save", func() string {
+			v := values.multi.Values()
+			if len(v) == 0 {
+				return "Values are required."
+			}
+			save(claim, group, v, join.val())
+			return ""
+		}, values, join)
+	})
 	// Split on what joined the cell: a value may hold spaces.
 	m.table.Chips = func(row, col int) []string {
 		if col != 2 {

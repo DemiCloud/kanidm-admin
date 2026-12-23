@@ -135,6 +135,16 @@ func TestClientDialogs(t *testing.T) {
 
 	tab("Claim maps")
 	until("the claim map", func() bool { return s.Has("reader") && s.Has("writer") && s.Has("array") })
+	click("team@idm.example.com")
+	s.Frame()
+	click("Edit")
+	s.Frame()
+	s.Type("admin ")
+	s.Click(150, 213) // outside, which closes the list
+	s.Frame()
+	click("Save")
+	wrote(`POST /v1/oauth2/wiki/_claimmap/role/team@idm.example.com ["reader","writer","admin"]`)
+	wrote(`POST /v1/oauth2/wiki/_claimmap/role "array"`)
 
 	file := filepath.Join(t.TempDir(), "logo.png")
 	if err := os.WriteFile(file, picture.Bytes(), 0o600); err != nil {

@@ -237,6 +237,9 @@ func TestCompatUndo(t *testing.T) {
 	claimed := do("set claim map", c, claimMapChange(notes, "role", "crew@localhost", setClaim("ssv", "writer", "reader")))
 	first := claims()
 	changed := do("change claim map", c, claimMapChange(notes, "role", "crew@localhost", setClaim("csv", "admin")))
+	if got := strings.Join(claims(), " "); len(claims()) != 1 || !strings.Contains(got, "admin") || strings.Contains(got, "writer") {
+		t.Fatalf("claim maps after an edit: %q, want the old values replaced", got)
+	}
 	undo("change claim map", c, changed)
 	if got := claims(); !sameValues(got, first) {
 		t.Fatalf("claim maps after undo: %v, want %v", got, first)
