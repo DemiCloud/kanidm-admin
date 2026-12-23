@@ -117,8 +117,24 @@ func TestClientDialogs(t *testing.T) {
 	if s.Has("No image") || s.Has("Loading...") {
 		t.Fatalf("image not shown:\n%s", s.Dump())
 	}
-	click("Path or URL, or drop one here")
-	s.Type(file)
+	// A dropped link fills the field, taking the first line, and a dropped file
+	// replaces it.
+	drop := func(on string, data ui.DragData) {
+		t.Helper()
+		if err := s.DropOnText(on, data); err != nil {
+			t.Fatal(err)
+		}
+		s.Frame()
+	}
+	link := "https://idm.example.com/logo.png"
+	drop("Path or URL, or drop one here", ui.DragData{Text: link + "\nA title"})
+	if !s.Has(link) || s.Has("A title") {
+		t.Fatalf("dropped link not taken:\n%s", s.Dump())
+	}
+	drop(link, ui.DragData{Files: []string{file}})
+	if s.Has(link) {
+		t.Fatalf("dropped file not taken:\n%s", s.Dump())
+	}
 	click("Upload")
 	wrote("POST /v1/oauth2/wiki/_image ")
 	until("the field to clear", func() bool { return s.Has("Path or URL, or drop one here") })
