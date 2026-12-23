@@ -11,14 +11,12 @@ import (
 // verification, for display only; the server decides what is allowed.
 type Session struct {
 	Expiry     time.Time // zero: does not expire
-	ReadWrite  bool
-	WriteUntil time.Time // zero: as long as the session
+	WriteUntil time.Time // zero: no write access
 }
 
 // CanWrite reports whether the session has write access at now.
 func (s Session) CanWrite(now time.Time) bool {
-	return s.ReadWrite &&
-		(s.WriteUntil.IsZero() || now.Before(s.WriteUntil)) &&
+	return now.Before(s.WriteUntil) &&
 		(s.Expiry.IsZero() || now.Before(s.Expiry))
 }
 
@@ -59,6 +57,8 @@ func ParseSession(token string) (Session, bool) {
 	if json.Unmarshal(claims.Purpose, &rw) != nil || rw.ReadWrite == nil {
 		return Session{}, false
 	}
-	s.ReadWrite, s.WriteUntil = true, unix(rw.ReadWrite.Expiry)
+	// Read-write with no expiry is a session that may re-authenticate to
+	// write, not one that can write now.
+	s.WriteUntil = unix(rw.ReadWrite.Expiry)
 	return s, true
 }

@@ -163,10 +163,7 @@ func sessionLines(s kanidm.Session, ok, write bool, now time.Time) []string {
 	}
 	access := "Access: read-only"
 	if s.CanWrite(now) {
-		access = "Access: write"
-		if !s.WriteUntil.IsZero() {
-			access += " until " + until(s.WriteUntil, now)
-		}
+		access = "Access: write until " + until(s.WriteUntil, now)
 	}
 	expiry := "Session: no expiry"
 	if !s.Expiry.IsZero() {

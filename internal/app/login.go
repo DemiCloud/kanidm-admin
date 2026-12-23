@@ -13,7 +13,7 @@ import (
 )
 
 // authenticate runs the auth state machine for user. code is the optional
-// one-time code (TOTP or backup code).
+// one-time code: all digits is a TOTP code, anything else a backup code.
 func authenticate(ctx context.Context, c *kanidm.Client, user, pass, code string, privileged bool) (string, error) {
 	a, st, err := c.StartAuth(ctx, user, privileged)
 	if err != nil {
@@ -27,8 +27,12 @@ func authenticate(ctx context.Context, c *kanidm.Client, user, pass, code string
 		}
 		return false
 	}
+	code = strings.TrimSpace(code)
+	n, notTOTP := strconv.Atoi(code)
 	mech := ""
 	switch {
+	case code != "" && notTOTP != nil && has(st.Choose, "passwordbackupcode"):
+		mech = "passwordbackupcode"
 	case code != "" && has(st.Choose, "passwordmfa"):
 		mech = "passwordmfa"
 	case has(st.Choose, "password"):
@@ -46,11 +50,12 @@ func authenticate(ctx context.Context, c *kanidm.Client, user, pass, code string
 		case st.Denied != "":
 			return "", errors.New(st.Denied)
 		case has(st.Allowed, "totp"):
-			n, e := strconv.Atoi(strings.TrimSpace(code))
-			if e != nil {
+			if notTOTP != nil {
 				return "", errors.New("enter the six-digit code")
 			}
 			st, err = a.Cred(ctx, "totp", n)
+		case has(st.Allowed, "backupcode"):
+			st, err = a.Cred(ctx, "backupcode", code)
 		case has(st.Allowed, "password"):
 			st, err = a.Cred(ctx, "password", pass)
 		default:

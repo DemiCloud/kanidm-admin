@@ -19,12 +19,13 @@ A person or group entry lists every group it is in under `memberof`, inherited o
 - The first answer sets the `X-KANIDM-AUTH-SESSION-ID` header; send it on every later step.
 - States: `choose` (mechanisms), `continue` (allowed challenges), `denied`, `success` (the bearer token). Mechanisms: `anonymous`, `password`, `passwordbackupcode`, `passwordmfa` (TOTP), `passwordsecuritykey`, `passkey`, `oauth2trust`.
 - Use the token as `Authorization: Bearer <token>`. `GET /v1/auth/valid` checks it; `POST /v1/logout` ends it.
-- A user token is a compact JWS. Its payload has `expiry` (unix seconds, omitted if none) and `purpose`: `"readonly"` or `{"readwrite":{"expiry":N}}`. The app reads it for display only (`session.go`).
+- A user token is a compact JWS. Its payload has `expiry` (unix seconds, omitted if none) and `purpose`: `"readonly"` or `{"readwrite":{"expiry":N}}`. Only a non-null `N` in the future means write access; `"expiry":null` is a session that may re-authenticate to write. The app reads it for display and to decide whether a 403 should offer write mode (`session.go`).
+- With `passwordbackupcode` the server asks for `backupcode` first; each code works once.
 - Service accounts use an API token (`/v1/service_account/{id}/_api_token`): read-only unless generated with read-write.
 
 ## Privilege model
 
-- Sessions are read-only by default. `POST /v1/reauth` (or `init2` with `privileged: true`) gives write access for `privilege-expiry` (at most 1 hour), then it drops back. A write without it is a 403.
+- Sessions are read-only by default (an account with a server-generated password, such as `idm_admin` after `recover-account`, gets write access on every sign-in). `POST /v1/reauth` (or `init2` with `privileged: true`) gives write access for `privilege-expiry` (at most 1 hour), then it drops back. A write without it is a 403.
 - Roles: `admin` (config, schema, integrations; not people), `idm_admin` (people, groups), `idm_high_privilege` (taint that stops service desk resetting those accounts). Anonymous sees little and no PII.
 
 ## Endpoints the app will use
