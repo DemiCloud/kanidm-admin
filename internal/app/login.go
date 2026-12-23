@@ -126,6 +126,8 @@ func (r *Root) signIn(title, note string, privileged bool, done func()) {
 	}
 	var d *ui.Dialog
 	busy := false
+	cancelled := false // the dialog was dismissed; UI goroutine only
+	stop := context.CancelFunc(func() {})
 	submit := func() {
 		if busy {
 			return
@@ -139,11 +141,15 @@ func (r *Root) signIn(title, note string, privileged bool, done func()) {
 		}
 		busy, form.note = true, "Signing in..."
 		u, p, c := strings.TrimSpace(user.Text), pass.Text, code.Text
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute) // time to touch a key
+		stop = cancel
 		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute) // time to touch a key
 			defer cancel()
 			tok, err := authenticate(ctx, client, u, p, c, privileged, assert)
 			r.app.Post(func() {
+				if cancelled {
+					return
+				}
 				busy = false
 				if err != nil {
 					form.note = err.Error()
@@ -173,7 +179,7 @@ func (r *Root) signIn(title, note string, privileged bool, done func()) {
 	}
 	d = &ui.Dialog{Title: title, Body: form, BodySize: ui.Size{W: 440, H: formHeight(rows) + 40}} // room for progress or an error
 	d.Right = []ui.DialogButton{
-		{Label: "Cancel", Cancel: true},
+		{Label: "Cancel", Cancel: true, Do: func() { cancelled = true; stop() }},
 		{Label: "OK", Default: true, Keep: true, Do: submit},
 	}
 	d.Open(r.app)
