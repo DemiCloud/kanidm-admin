@@ -114,7 +114,7 @@ func TestEditClusters(t *testing.T) {
 	if err := s.ClickText("optional host names"); err != nil {
 		t.Fatalf("%v:\n%s", err, s.Dump())
 	}
-	s.Type("one.example.com two.example.com ")
+	s.Type("one.example.com two.example.com")
 	button("Save")
 	wait("the node chips", func() bool { return s.Has("one") && s.Has("two") })
 	want := []string{"https://one.example.com", "https://two.example.com"}
