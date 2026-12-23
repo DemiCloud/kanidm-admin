@@ -5,8 +5,49 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/DemiCloud/DemiGlass/ui"
 	"github.com/DemiCloud/kanidm-admin/internal/config"
 )
+
+// hostOf is a node URL as it is shown and typed: without the https:// that a
+// bare host name gets.
+func hostOf(node string) string { return strings.TrimPrefix(node, "https://") }
+
+// hostsOf is the cluster's nodes, each through hostOf.
+func hostsOf(cl config.Cluster) []string {
+	out := make([]string, len(cl.Nodes))
+	for i, node := range cl.Nodes {
+		out[i] = hostOf(node)
+	}
+	return out
+}
+
+// editClusters lists the configured clusters, to add, edit and remove them.
+func (r *Root) editClusters() {
+	columns := []ui.Column{{Title: "Name", Width: 130}, {Title: "URL", Width: 230}, {Title: "Nodes", Width: 260}, {Title: "At start", Width: 70}}
+	m := r.newLocalManager("Add Cluster", columns, func() []item {
+		var out []item
+		for _, cl := range r.cfg.Clusters {
+			start := ""
+			if r.cfg.Default == cl.Name {
+				start = "yes"
+			}
+			out = append(out, item{cl.Name, []string{cl.Name, cl.URL, strings.Join(hostsOf(cl), " "), start}})
+		}
+		return out
+	}, func() { r.editCluster("") }, r.removeCluster)
+	m.none = "No clusters configured"
+	m.onEdit(r.editCluster)
+	m.table.Chips = func(row, col int) []string {
+		if col != 2 {
+			return nil
+		}
+		return splitList(m.items[row].cols[col])
+	}
+	d := &ui.Dialog{Title: "Clusters", Body: m, BodySize: ui.Size{W: 760, H: 320}}
+	d.Right = []ui.DialogButton{{Label: "Close", Cancel: true}}
+	d.Open(r.app)
+}
 
 // editCluster adds a cluster (name "") or changes the named one.
 func (r *Root) editCluster(name string) {
@@ -17,13 +58,14 @@ func (r *Root) editCluster(name string) {
 	}
 	n := text("Name", old.Name, "home")
 	u := text("URL", old.URL, "https://idm.example.com")
-	nodes := text("Node URLs", strings.Join(old.Nodes, " "), "optional host names, separated by spaces").help("The individual replica servers behind the URL.")
+	nodes := tags("Nodes", "optional host names", nil).help("The individual replica servers behind the URL.")
+	nodes.multi.SetValues(hostsOf(old))
 	ca := text("CA file", old.CA, "optional PEM, for a private CA")
 	user := text("Sign in as", r.cfg.User, "optional, all clusters")
 	def := toggle("Connect at start", existing && r.cfg.Default == old.Name).help("Open this server when Kanidm Admin starts.")
 	keep := toggle("Keep me signed in", r.cfg.Cache).help("Store the session on this computer, so starting again asks for no password until it expires. Applies to all clusters.")
 	r.form(title, "Save", func() string {
-		cl := config.Cluster{Name: n.val(), URL: strings.TrimRight(u.val(), "/"), Nodes: nodes.list(), CA: ca.val()}
+		cl := config.Cluster{Name: n.val(), URL: strings.TrimRight(u.val(), "/"), Nodes: nodes.multi.Values(), CA: ca.val()}
 		if cl.Name == "" || !config.IsHTTPS(cl.URL) {
 			return "A name and an https:// URL are required."
 		}
@@ -60,7 +102,7 @@ func (r *Root) editCluster(name string) {
 			r.forgetHistory(old.Name)
 		}
 		active, _, _ := r.snapshot()
-		if active == "" || (existing && active == old.Name) {
+		if (active == "" && !existing) || (existing && active == old.Name) {
 			r.Connect(cl)
 		}
 		return ""

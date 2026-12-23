@@ -93,6 +93,35 @@ func TestClusterChangeForgetsHistory(t *testing.T) {
 	}
 }
 
+// The cluster list is where clusters are edited, nodes as chips.
+func TestEditClusters(t *testing.T) {
+	root, s, wait := signedInSim(t, "", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("[]")) })
+	button := func(name string) {
+		t.Helper()
+		s.Frame()
+		if err := s.Invoke(ui.RoleButton, name); err != nil {
+			t.Fatalf("%v:\n%s", err, s.Dump())
+		}
+		s.Frame()
+	}
+	root.editClusters()
+	s.Frame()
+	if err := s.ClickText("test"); err != nil {
+		t.Fatal(err)
+	}
+	button("Edit")
+	if err := s.ClickText("optional host names"); err != nil {
+		t.Fatalf("%v:\n%s", err, s.Dump())
+	}
+	s.Type("one.example.com two.example.com ")
+	button("Save")
+	wait("the node chips", func() bool { return s.Has("one.example.com") && s.Has("two.example.com") })
+	want := []string{"https://one.example.com", "https://two.example.com"}
+	if got := root.cfg.Clusters[0].Nodes; !slices.Equal(got, want) {
+		t.Errorf("nodes %q, want %q", got, want)
+	}
+}
+
 func TestGroupRenameAsks(t *testing.T) {
 	var mu sync.Mutex
 	var writes []string

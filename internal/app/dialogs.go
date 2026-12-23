@@ -480,6 +480,7 @@ type manager struct {
 	r       *Root
 	cluster string
 	load    func(ctx context.Context, c *kanidm.Client) ([]item, error)
+	local   func() []item // instead of load: what this computer holds
 	items   []item
 	loaded  bool
 	gen     int
@@ -496,6 +497,11 @@ type manager struct {
 }
 
 func (m *manager) refresh() {
+	if m.local != nil {
+		m.items, m.loaded = m.local(), true
+		m.table.Refresh()
+		return
+	}
 	m.gen = m.r.gen
 	m.seq++
 	seq, load := m.seq, m.load // load may be replaced while this one runs
@@ -531,7 +537,8 @@ func (m *manager) selected() (string, bool) {
 
 // Draw implements ui.View.
 func (m *manager) Draw(c *ui.Canvas, rect ui.Rect) {
-	if m.gen != m.r.gen {
+	// A local list costs nothing to read, so it follows every change.
+	if m.local != nil && !slices.EqualFunc(m.items, m.local(), sameItem) || m.local == nil && m.gen != m.r.gen {
 		m.refresh()
 	}
 	m.table.Placeholder = "Loading..."
@@ -572,6 +579,20 @@ func (r *Root) newManager(cluster, addName string, columns []ui.Column,
 	load func(ctx context.Context, c *kanidm.Client) ([]item, error),
 	add func(), remove func(key string)) *manager {
 	m := &manager{r: r, cluster: cluster, load: load, add: add, addName: addName, remove: remove}
+	m.show(columns)
+	return m
+}
+
+// newLocalManager is newManager for a list that needs no server.
+func (r *Root) newLocalManager(addName string, columns []ui.Column, local func() []item,
+	add func(), remove func(key string)) *manager {
+	m := &manager{r: r, local: local, add: add, addName: addName, remove: remove}
+	m.show(columns)
+	return m
+}
+
+// show sets up the table and fills it.
+func (m *manager) show(columns []ui.Column) {
 	m.table = ui.Table{
 		Columns: columns,
 		Len:     func() int { return len(m.items) },
@@ -579,5 +600,6 @@ func (r *Root) newManager(cluster, addName string, columns []ui.Column,
 		Key:     func(row int) string { return m.items[row].key },
 	}
 	m.refresh()
-	return m
 }
+
+func sameItem(a, b item) bool { return a.key == b.key && slices.Equal(a.cols, b.cols) }
