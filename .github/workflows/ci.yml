@@ -1,0 +1,13 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    uses: DemiCloud/DemiBase/.github/workflows/go-check.yml@v0.9.0
+    with:
+      command: test -z "$(gofmt -l .)" && make vet test build windows
+      sizecheck-args: -tags tui ./cmd/kanidm-admin
