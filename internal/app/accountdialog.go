@@ -162,7 +162,7 @@ func (d *accountDialog) show() {
 				return m
 			}
 			m := d.r.apiTokens(d.cluster, now)
-			m.extra = []button{{"Generate Password", func() { d.r.generatePassword(d.cluster, d.entry) }}}
+			d.r.passwordInfo(m, d.cluster, d.entry)
 			return m
 		})
 	case tabSSHKeys:

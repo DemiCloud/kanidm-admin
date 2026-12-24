@@ -491,6 +491,10 @@ type manager struct {
 	remove  func(key string) // nil: nothing can be removed
 	edit    func(key string) // nil: nothing can be edited; set with onEdit
 	extra   []button         // after Remove
+	note    string           // after the buttons
+
+	// info, if set, is loaded with the list and replaces note and extra.
+	info func(ctx context.Context, c *kanidm.Client) (string, []button, error)
 
 	removeName string // the label of the button for remove; "" is Remove
 	none       string // what an empty list says; "" is None
@@ -504,16 +508,23 @@ func (m *manager) refresh() {
 	}
 	m.gen = m.r.gen
 	m.seq++
-	seq, load := m.seq, m.load // load may be replaced while this one runs
+	seq, load, info := m.seq, m.load, m.info // both may be replaced while this runs
 	var got []item
+	var note string
+	var extra []button
 	m.r.run(m.cluster, "Load", false, func(ctx context.Context, c *kanidm.Client) (err error) {
-		got, err = load(ctx, c)
+		if got, err = load(ctx, c); err == nil && info != nil {
+			note, extra, err = info(ctx, c)
+		}
 		return err
 	}, func() {
 		if seq != m.seq {
 			return
 		}
 		m.items, m.loaded = got, true
+		if info != nil {
+			m.note, m.extra = note, extra
+		}
 		m.table.Refresh()
 	})
 }
@@ -565,6 +576,9 @@ func (m *manager) Draw(c *ui.Canvas, rect ui.Rect) {
 	}
 	for _, b := range m.extra {
 		x += c.Button(b.label, x, rect.Y, 0, b.do) + c.Cols(8, 1)
+	}
+	if m.note != "" {
+		c.Text(m.note, x, rect.Y+(c.RowHeight()-c.LineHeight(14, false))/2, 14, false, c.Theme().Muted)
 	}
 	top := rect.Y + c.RowHeight() + c.Rows(8, 0)
 	m.table.Draw(c, ui.Rect{X: rect.X, Y: top, W: rect.W, H: rect.Y + rect.H - top})

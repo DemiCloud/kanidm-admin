@@ -173,22 +173,6 @@ func (c *Client) ResetIntentEmail(ctx context.Context, id string, ttl int, email
 	return c.send(ctx, http.MethodPost, body, Person, id, "_credential", "_update_intent_send")
 }
 
-// Credential is one sign-in method a person has. Type is left as JSON: it is a
-// string for some kinds and an object for others.
-type Credential struct {
-	UUID string          `json:"uuid"`
-	Type json.RawMessage `json:"type_"`
-}
-
-// Credentials lists a person's sign-in methods.
-func (c *Client) Credentials(ctx context.Context, id string) ([]Credential, error) {
-	var out struct {
-		Creds []Credential `json:"creds"`
-	}
-	err := c.do(ctx, http.MethodGet, apiPath(Person, id, "_credential", "_status"), nil, &out)
-	return out.Creds, err
-}
-
 // APIToken describes a service account's API token (not its secret).
 type APIToken struct {
 	TokenID string `json:"token_id"`

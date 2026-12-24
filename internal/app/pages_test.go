@@ -32,13 +32,16 @@ func TestPages(t *testing.T) {
 		"/v1/oauth2":                `[{"attrs":{"uuid":["c1"],"name":["wiki"],"displayname":["Team wiki"],"oauth2_rs_scope_map":["developers@idm.example.com: {\"openid\", \"email\"}"]}}]`,
 		"/v1/person": `[{"attrs":{"uuid":["p1"],"name":["alice"],"displayname":["Alice"],"spn":["alice@idm.example.com"],"account_expire":["2020-01-02T00:00:00Z"],"directmemberof":["ops@idm.example.com"],"memberof":["ops@idm.example.com","developers@idm.example.com"]}},
 			{"attrs":{"uuid":["p2"],"name":["erin"],"displayname":["Erin"],"spn":["erin@idm.example.com"],"gidnumber":["70001"],"loginshell":["/bin/zsh"]}}]`,
-		"/v1/person/p1/_credential/_update_intent": `{"token":"abcde-fghij-klmno-pqrst","expiry_time":1798761600}`,
-		"/v1/recycle_bin":                          `[{"attrs":{"uuid":["d1"],"name":["carol"],"class":["person"]}}]`,
-		"/v1/service_account":                      `[{"attrs":{"uuid":["s1"],"name":["backup"],"displayname":["Backup job"],"spn":["backup@idm.example.com"]}}]`,
-		"/v1/person/p1/_credential/_status":        `{"creds":[{"uuid":"k1","type_":"Password"}]}`,
-		"/v1/person/p1/_attr/ssh_publickey":        `["laptop: ssh-ed25519 AAAAexample alice@example.com"]`,
-		"/v1/person/p1/_radius":                    `"abcde-radius"`,
-		"/v1/service_account/s1/_api_token":        `[{"token_id":"t1","label":"nightly","issued_at":1700000000,"purpose":"readwrite"}]`,
+		"/v1/person/p1/_credential/_update_intent":   `{"token":"abcde-fghij-klmno-pqrst","expiry_time":1798761600}`,
+		"/v1/recycle_bin":                            `[{"attrs":{"uuid":["d1"],"name":["carol"],"class":["person"]}}]`,
+		"/v1/service_account":                        `[{"attrs":{"uuid":["s1"],"name":["backup"],"displayname":["Backup job"],"spn":["backup@idm.example.com"]}}]`,
+		"/v1/person/p1/_credential/_status":          `{"creds":[{"uuid":"k1","type_":{"PasswordMfa":[["authenticator"],[],8]}}]}`,
+		"/v1/person/p1/_attr/passkeys":               `["yubikey"]`,
+		"/v1/person/p1/_attr/attested_passkeys":      `[]`,
+		"/v1/service_account/s1/_credential/_status": `{"creds":[{"uuid":"k2","type_":"GeneratedPassword"}]}`,
+		"/v1/person/p1/_attr/ssh_publickey":          `["laptop: ssh-ed25519 AAAAexample alice@example.com"]`,
+		"/v1/person/p1/_radius":                      `"abcde-radius"`,
+		"/v1/service_account/s1/_api_token":          `[{"token_id":"t1","label":"nightly","issued_at":1700000000,"purpose":"readwrite"}]`,
 	}
 	var mu sync.Mutex
 	var created, patched, added, described, expiryCleared, expirySet, unixRemoved string
@@ -526,7 +529,9 @@ func TestPages(t *testing.T) {
 	s.Frame()
 	s.Key(ui.KeyTab, "ctrl")
 	wait("Generate Reset Link")
-	wait("Password")
+	wait("8 unused")
+	wait("authenticator")
+	wait("yubikey")
 	shot("credentials")
 	s.Key(ui.KeyTab, "ctrl")
 	wait("laptop")
@@ -570,7 +575,8 @@ func TestPages(t *testing.T) {
 	clickLast("Create")
 	wait("Choose a date for Expires")
 	clickLast("Cancel")
-	wait("Generate Password")
+	wait("Password set")
+	wait("Remove Password")
 	shot("apitokens")
 	clickLast("Close")
 	s.Key(ui.KeyEscape)

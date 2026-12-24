@@ -504,20 +504,6 @@ func (r *Root) resetEmail(cluster string, e kanidm.Entry) {
 	}, email, hours)
 }
 
-// credentials lists the types of credential a person has.
-func (r *Root) credentials(cluster string, e kanidm.Entry) *manager {
-	id := e.Get("uuid")
-	return r.newManager(cluster, "", []ui.Column{{Title: "Credential", Width: 580}},
-		func(ctx context.Context, c *kanidm.Client) ([]item, error) {
-			creds, err := c.Credentials(ctx, id)
-			var out []item
-			for i, cr := range creds {
-				out = append(out, item{strconv.Itoa(i), []string{strings.Trim(string(cr.Type), `"`)}})
-			}
-			return out, err
-		}, nil, nil)
-}
-
 func unixTime(s int64) string { return time.Unix(s, 0).Format("2006-01-02 15:04") }
 
 // accessLabel words the purpose of a session or API token. A

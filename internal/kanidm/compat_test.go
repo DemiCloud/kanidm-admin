@@ -200,7 +200,7 @@ func TestCompat(t *testing.T) {
 			return err
 		}},
 		{"delete ssh key", func() error { return c.DeleteSSHKey(ctx, Person, alice, "laptop") }},
-		{"credentials", func() error { _, err := c.Credentials(ctx, alice); return err }},
+		{"credentials", func() error { _, err := c.Password(ctx, Person, alice); return err }},
 		{"reset link", func() error { _, err := c.ResetIntent(ctx, alice, 600); return err }},
 		{"radius secret", func() error {
 			// is compares what who is shown with want.
