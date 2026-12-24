@@ -54,8 +54,8 @@ chmod +x kanidm-admin_linux_amd64
 On macOS, unzip `kanidm-admin_darwin_arm64.zip` (Apple silicon) or
 `kanidm-admin_darwin_amd64.zip` (Intel). The app is not signed or notarised, so
 macOS blocks it until you allow it in **System Settings > Privacy & Security**.
-It cannot yet save sign-ins or use passkeys and security keys, and it has not
-been tried on a Mac by hand. The macOS builds start with v0.7.0.
+Passkeys and security keys do not work on macOS, and the app has not been tried
+on a Mac by hand.
 
 To build from source, with Go 1.26 or later:
 
@@ -97,8 +97,8 @@ lists the Kanidm releases tested.
 - TLS certificates are verified; only the `--insecure` flag turns this off.
 - Passwords and one-time codes are never saved.
 - Sessions stay in memory unless **Keep me signed in** is on. They are then
-  encrypted, under a key held by DPAPI (Windows) or the Secret Service keyring
-  (Linux). On macOS they are never saved.
+  encrypted, under a key held by DPAPI (Windows), the Secret Service keyring
+  (Linux) or the login keychain (macOS).
 - Write-mode sessions are never saved.
 - No log file or crash report is written.
 
