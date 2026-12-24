@@ -279,6 +279,61 @@ func TestCompat(t *testing.T) {
 			}
 			return holds(c.OAuth2Clients, app, a, two)
 		}},
+		{"device sign-in and refresh lifetime", func() error {
+			for attr, v := range map[string]string{"oauth2_device_flow_enable": "true", "oauth2_refresh_token_expiry": "3600"} {
+				if err := c.Patch(ctx, OAuth2, app, Attrs{attr: {v}}); err != nil {
+					// Lifetimes came in 1.10.
+					if attr == "oauth2_refresh_token_expiry" && strings.Contains(err.Error(), "invalidattributename") {
+						t.Log("not supported by this server:", attr)
+						continue
+					}
+					return fmt.Errorf("%s: %w", attr, err)
+				}
+				if err := holds(c.OAuth2Clients, app, attr, v); err != nil {
+					return err
+				}
+				if err := c.Patch(ctx, OAuth2, app, Attrs{attr: {}}); err != nil {
+					return fmt.Errorf("clear %s: %w", attr, err)
+				}
+				if err := holds(c.OAuth2Clients, app, attr); err != nil {
+					return err
+				}
+			}
+			return nil
+		}},
+		{"client keys", func() error {
+			// keys is the ids of the client's keys with the given status.
+			keys := func(status string) (ids []string, err error) {
+				all, err := c.OAuth2Clients(ctx)
+				for _, e := range all {
+					for _, v := range e.Attrs["key_internal_data"] {
+						if id, rest, _ := strings.Cut(v, ":"); strings.HasPrefix(strings.TrimSpace(rest), status+" ") {
+							ids = append(ids, id)
+						}
+					}
+				}
+				return ids, err
+			}
+			before, err := keys("valid")
+			if err != nil || len(before) == 0 {
+				return fmt.Errorf("keys: %v %v", before, err)
+			}
+			if err := c.RotateKeys(ctx, app, time.Now()); err != nil {
+				return fmt.Errorf("rotate: %w", err)
+			}
+			after, err := keys("valid")
+			if err != nil || len(after) <= len(before) {
+				return fmt.Errorf("keys after rotating: %d of %d, %v", len(after), len(before), err)
+			}
+			if err := c.RevokeKey(ctx, app, before[0]); err != nil {
+				return fmt.Errorf("revoke: %w", err)
+			}
+			revoked, err := keys("revoked")
+			if err == nil && !slices.Contains(revoked, before[0]) {
+				err = fmt.Errorf("revoked: %v", revoked)
+			}
+			return err
+		}},
 		{"client settings", func() error {
 			for _, a := range []string{"oauth2_allow_insecure_client_disable_pkce", "oauth2_consent_prompt_enable",
 				"oauth2_prefer_short_username", "oauth2_strict_redirect_uri", "oauth2_jwt_legacy_crypto_enable"} {

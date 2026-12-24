@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // MaxImage is the largest client image the server accepts, in bytes. It also
@@ -94,6 +95,17 @@ func (c *Client) Image(ctx context.Context, rs string) ([]byte, error) {
 		return nil, fmt.Errorf("kanidm: image is over %d KiB", MaxImage>>10)
 	}
 	return data, nil
+}
+
+// RotateKeys replaces a client's keys with new ones from at on. What the old
+// keys signed stays valid.
+func (c *Client) RotateKeys(ctx context.Context, rs string, at time.Time) error {
+	return c.send(ctx, http.MethodPost, []string{at.UTC().Format(time.RFC3339)}, OAuth2, rs, "_attr", "key_action_rotate")
+}
+
+// RevokeKey stops everything signed or encrypted with a key from working.
+func (c *Client) RevokeKey(ctx context.Context, rs, id string) error {
+	return c.send(ctx, http.MethodPost, []string{id}, OAuth2, rs, "_attr", "key_action_revoke")
 }
 
 // DeleteImage removes a client's image.

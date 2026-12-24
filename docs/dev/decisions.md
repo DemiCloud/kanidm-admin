@@ -42,3 +42,13 @@ Config is what the user writes; state is what the app records. State goes in `st
 ## Undo history is memory-only
 
 Edit > Undo (Ctrl+Z) reverses writes made in this run; the list is not saved, so nothing about entries lands on disk. Undo reads the entry again first and refuses if the values are no longer what this app wrote. Not recorded: passwords, secrets, tokens, reset links, POSIX settings, the password badlist, sync accounts and reviving from the recycle bin. Editing a cluster's name or URL, or removing it, drops its history.
+
+## Goal: parity with Kanidm administration
+
+The app should do everything an administrator can do with the `kanidm` CLI or the API, except what is decided out:
+
+- Setting credentials for people. An administrator sees and removes them, or sends a reset link.
+- Things only a user can do for their own account.
+- Turning a service account into a person (deprecated upstream).
+
+Not possible over the API, so not offered: showing a person's sessions to anyone else, custom access controls, writing `denied_name` from 1.10, and reading back the WebAuthn attestation CA list.

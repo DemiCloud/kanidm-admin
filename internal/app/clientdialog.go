@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/DemiCloud/DemiGlass/ui"
@@ -26,8 +27,17 @@ const (
 	clientScopes
 	clientSupScopes
 	clientClaims
+	clientKeys
 	clientImage
 )
+
+const refreshAttr = "oauth2_refresh_token_expiry"
+
+// wholeSeconds is true of nothing and of a number above zero.
+func wholeSeconds(v string) bool {
+	n, err := strconv.ParseUint(v, 10, 32)
+	return v == "" || err == nil && n > 0
+}
 
 // clientDialog shows one OAuth2 client in tabs, and edits it.
 type clientDialog struct {
@@ -38,6 +48,7 @@ type clientDialog struct {
 	tabs    ui.Tabs
 
 	name, display, landing *input
+	refresh                *input
 	settings               []*input // in the order of clientSettings
 	details                *formView
 	attrs                  [][2]string
@@ -49,6 +60,7 @@ type clientDialog struct {
 	redirects    *manager
 	scopes, sups *manager // each made when its tab is first shown
 	claims       *manager
+	keys         *manager
 }
 
 func (r *Root) openClient(cluster string, e kanidm.Entry) {
@@ -56,7 +68,8 @@ func (r *Root) openClient(cluster string, e kanidm.Entry) {
 	d.name = text("Name", e.Get("name"), "")
 	d.display = text("Display name", e.Get("displayname"), "")
 	d.landing = text("Landing page", e.Get("oauth2_rs_origin_landing"), "").help("The application's start page, opened when a user picks it from Kanidm's list of applications.")
-	inputs := []*input{d.name, d.display, d.landing}
+	d.refresh = text("Refresh token lifetime (seconds)", e.Get(refreshAttr), "Server default").help("How long an application can stay signed in without the user signing in again.")
+	inputs := []*input{d.name, d.display, d.landing, d.refresh}
 	for _, s := range clientSettings(e) {
 		d.settings = append(d.settings, toggle(s.label, s.on(e)).help(s.tip))
 	}
@@ -70,11 +83,11 @@ func (r *Root) openClient(cluster string, e kanidm.Entry) {
 	d.imageForm()
 
 	d.tabs = ui.Tabs{
-		Titles:   []string{"Details", "Redirect URLs", "Scope maps", "Extra scopes", "Claim maps", "Image", "All attributes"},
-		Pages:    []ui.View{padded{d.details}, nil, nil, nil, nil, padded{imageView{d}}, padded{r.attrTable(func() [][2]string { return d.attrs })}},
+		Titles:   []string{"Details", "Redirect URLs", "Scope maps", "Extra scopes", "Claim maps", "Keys", "Image", "All attributes"},
+		Pages:    []ui.View{padded{d.details}, nil, nil, nil, nil, nil, padded{imageView{d}}, padded{r.attrTable(func() [][2]string { return d.attrs })}},
 		OnChange: func(int) { d.show() },
 	}
-	d.d = &ui.Dialog{Title: "Client " + e.Get("name"), Body: d, BodySize: ui.Size{W: 720, H: 420}}
+	d.d = &ui.Dialog{Title: "Client " + e.Get("name"), Body: d, BodySize: ui.Size{W: 820, H: 420}}
 	d.show()
 	d.d.Open(r.app)
 }
@@ -101,6 +114,8 @@ func (d *clientDialog) show() {
 		list(&d.sups, func(cl string, e kanidm.Entry) *manager { return d.r.scopeMaps(cl, e, true) })
 	case clientClaims:
 		list(&d.claims, d.r.claimMaps)
+	case clientKeys:
+		list(&d.keys, d.r.clientKeyList)
 	case clientImage:
 		d.d.Right = append(d.d.Right, ui.DialogButton{Label: "Upload", Default: true, Keep: true, Do: d.upload})
 	}
@@ -130,6 +145,7 @@ func (d *clientDialog) sync() {
 	follow(d.name, "name")
 	follow(d.display, "displayname")
 	follow(d.landing, "oauth2_rs_origin_landing")
+	follow(d.refresh, refreshAttr)
 	for i, s := range clientSettings(now) {
 		if sw := d.settings[i].sw; sw.On == s.on(old) {
 			sw.On = s.on(now)
@@ -137,8 +153,8 @@ func (d *clientDialog) sync() {
 	}
 	// The lists address the client by name.
 	if now.Get("name") != old.Get("name") {
-		d.redirects, d.scopes, d.sups, d.claims = nil, nil, nil, nil
-		for i := clientRedirects; i <= clientClaims; i++ {
+		d.redirects, d.scopes, d.sups, d.claims, d.keys = nil, nil, nil, nil, nil
+		for i := clientRedirects; i <= clientKeys; i++ {
 			d.tabs.Pages[i] = nil
 		}
 		if d.tabs.Pages[d.tabs.Selected] == nil {
@@ -160,7 +176,7 @@ func (d *clientDialog) Event(e ui.Event) bool { return d.tabs.Event(e) }
 func (d *clientDialog) save() {
 	r, e := d.r, d.entry
 	name := e.Get("name")
-	patch := changed(e, map[string]*input{"name": d.name, "displayname": d.display, "oauth2_rs_origin_landing": d.landing})
+	patch := changed(e, map[string]*input{"name": d.name, "displayname": d.display, "oauth2_rs_origin_landing": d.landing, refreshAttr: d.refresh})
 	for i, s := range clientSettings(e) {
 		if on := d.settings[i].sw.On; on != s.on(e) {
 			patch[s.attr] = s.values(on)
@@ -171,6 +187,8 @@ func (d *clientDialog) save() {
 		r.app.Toast("Nothing to save")
 	case d.name.val() == "":
 		r.app.Alert("Save "+name, "Name cannot be empty.")
+	case !wholeSeconds(d.refresh.val()):
+		r.app.Alert("Save "+name, "The refresh token lifetime is a number of seconds, or empty for the default.")
 	default:
 		r.record(d.cluster, "Save "+name, attrsChange(kanidm.OAuth2, e.Get("uuid"), slices.Sorted(maps.Keys(patch)), func(ctx context.Context, c *kanidm.Client) error {
 			return c.Patch(ctx, kanidm.OAuth2, name, patch)

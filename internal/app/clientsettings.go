@@ -60,6 +60,8 @@ func clientSettings(e kanidm.Entry) []clientSetting {
 		}
 	}
 	return append(out,
+		clientSetting{label: "Device sign-in", attr: "oauth2_device_flow_enable",
+			tip: "Let devices without a browser, such as a TV or a remote shell, sign a user in with a code entered on another device."},
 		clientSetting{label: "Short usernames", attr: "oauth2_prefer_short_username",
 			tip: "Give the application the username as alice rather than alice@idm.example.com."},
 		clientSetting{label: "Sign tokens with RS256", attr: "oauth2_jwt_legacy_crypto_enable",
