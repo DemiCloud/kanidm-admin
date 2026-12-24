@@ -129,13 +129,16 @@ func (r *Root) terminateSync(cluster string, e kanidm.Entry) {
 	})
 }
 
-// syncDialog shows one sync account and edits what it yields.
+// syncDialog shows and edits one sync account.
 type syncDialog struct {
 	r       *Root
 	cluster string
 	entry   kanidm.Entry // as last loaded
 	d       *ui.Dialog
 	tabs    ui.Tabs
+	name    *input
+	desc    *input
+	portal  *input
 	yield   *input
 	details *formView
 	attrs   [][2]string
@@ -148,10 +151,13 @@ func yielded(e kanidm.Entry) string {
 
 func (r *Root) openSync(cluster string, e kanidm.Entry) {
 	d := &syncDialog{r: r, cluster: cluster, entry: e, attrs: attributeRows(e)}
+	d.name = text("Name", e.Get("name"), "ipa")
+	d.desc = text("Description", e.Get("description"), "optional")
+	d.portal = text("Credential portal URL", e.Get(kanidm.SyncPortal), "https://ipa.example.com/")
 	d.yield = text("Yielded attributes", yielded(e), "mail legalname")
 	d.details = &formView{
-		inputs:  []*input{d.yield},
-		warning: "Kanidm and users may change these on imported entries. All others belong to the sync source.",
+		inputs:  []*input{d.name, d.desc, d.portal, d.yield},
+		warning: "Kanidm and users may change the yielded attributes on imported entries. All others belong to the sync source.",
 	}
 	d.status()
 	d.tabs = ui.Tabs{
@@ -180,18 +186,46 @@ func (d *syncDialog) show() {
 }
 
 func (d *syncDialog) save() {
+	name, uuid := d.entry.Get("name"), d.entry.Get("uuid")
+	if d.name.val() == "" {
+		d.r.app.Alert("Save "+name, "Name cannot be empty.")
+		return
+	}
+	changed := kanidm.Attrs{}
+	for attr, in := range d.fields() {
+		switch v := in.val(); {
+		case v == d.entry.Get(attr):
+		case v == "":
+			changed[attr] = []string{}
+		default:
+			changed[attr] = []string{v}
+		}
+	}
 	want := slices.Compact(slices.Sorted(slices.Values(d.yield.list())))
-	if strings.Join(want, " ") == yielded(d.entry) {
+	yield := strings.Join(want, " ") != yielded(d.entry)
+	if len(changed) == 0 && !yield {
 		d.r.app.Toast("Nothing to save")
 		return
 	}
-	name, uuid := d.entry.Get("name"), d.entry.Get("uuid")
 	d.r.run(d.cluster, "Save "+name, true, func(ctx context.Context, c *kanidm.Client) error {
-		return c.SetSyncYield(ctx, uuid, want)
+		if len(changed) > 0 {
+			if err := c.Patch(ctx, kanidm.SyncAccount, uuid, changed); err != nil {
+				return err
+			}
+		}
+		if yield {
+			return c.SetSyncYield(ctx, uuid, want)
+		}
+		return nil
 	}, nil)
 }
 
-// sync takes over what was reloaded, leaving a typed-in field alone.
+// fields are the single-valued attributes the dialog edits.
+func (d *syncDialog) fields() map[string]*input {
+	return map[string]*input{"name": d.name, "description": d.desc, kanidm.SyncPortal: d.portal}
+}
+
+// sync takes over what was reloaded, leaving fields that were typed in alone.
 func (d *syncDialog) sync() {
 	p := d.r.syncs
 	if p.cluster != d.cluster || p.loading || p.gen != d.r.gen {
@@ -203,6 +237,14 @@ func (d *syncDialog) sync() {
 	}
 	now, old := p.all[i], d.entry
 	d.entry, d.attrs = now, attributeRows(now)
+	d.d.Title = "Sync account " + now.Get("name")
+	for attr, in := range d.fields() {
+		// The server adds the slash of a URL without a path.
+		v, is := in.val(), now.Get(attr)
+		if is != old.Get(attr) && (v == old.Get(attr) || v+"/" == is) {
+			in.set(is)
+		}
+	}
 	if d.yield.val() == yielded(old) && yielded(now) != yielded(old) {
 		d.yield.set(yielded(now))
 	}

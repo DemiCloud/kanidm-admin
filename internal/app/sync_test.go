@@ -106,9 +106,17 @@ func TestSyncAccounts(t *testing.T) {
 	wait("Sync account ipa")
 	wait("No sync token has been issued.")
 	shot("syncdetails")
+	// The fields, from the top: name, description, portal URL and yield.
+	s.Key(ui.KeyTab)
+	s.Key(ui.KeyA, "ctrl")
+	s.Type("New directory")
+	s.Key(ui.KeyTab)
+	s.Type("https://ipa.example.com/")
+	s.Key(ui.KeyTab)
 	s.Key(ui.KeyA, "ctrl")
 	s.Type("mail, legalname")
 	clickLast("Save")
+	got(`PATCH /v1/sync_account/y1 {"attrs":{"description":["New directory"],"sync_credential_portal":["https://ipa.example.com/"]}}`)
 	got(`PUT /v1/sync_account/y1/_attr/sync_yield_authority ["legalname","mail"]`)
 	clickLast("Close")
 

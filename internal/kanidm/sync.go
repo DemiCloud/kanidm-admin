@@ -14,6 +14,10 @@ import (
 // imported entries.
 const SyncYield = "sync_yield_authority"
 
+// SyncPortal is the URL where users of imported entries change their
+// credentials.
+const SyncPortal = "sync_credential_portal"
+
 // SyncAccounts lists the sync accounts. A session without access gets none.
 func (c *Client) SyncAccounts(ctx context.Context) ([]Entry, error) {
 	return c.list(ctx, apiPath(SyncAccount))

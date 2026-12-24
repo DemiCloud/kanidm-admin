@@ -424,6 +424,33 @@ func TestCompat(t *testing.T) {
 			}
 			return nil
 		}},
+		{"sync account edit", func() error {
+			if err := admin.Create(ctx, SyncAccount, Attrs{"name": {"edit"}}); err != nil {
+				return err
+			}
+			e, err := find(admin.SyncAccounts, "name", "edit")
+			if err != nil {
+				return err
+			}
+			const url = "https://ipa.example.com/"
+			if err := admin.Patch(ctx, SyncAccount, e, Attrs{"name": {"edited"}, "description": {"New"}, SyncPortal: {url}}); err != nil {
+				return err
+			}
+			for attr, want := range map[string]string{"description": "New", SyncPortal: url} {
+				if err := holds(admin.SyncAccounts, "edited", attr, want); err != nil {
+					return err
+				}
+			}
+			if err := admin.Patch(ctx, SyncAccount, e, Attrs{"description": {}, SyncPortal: {}}); err != nil {
+				return err
+			}
+			for _, attr := range []string{"description", SyncPortal} {
+				if err := holds(admin.SyncAccounts, "edited", attr); err != nil {
+					return err
+				}
+			}
+			return admin.TerminateSync(ctx, e)
+		}},
 		{"sync accounts", func() error {
 			const yield = "sync_yield_authority"
 			var ipa string
