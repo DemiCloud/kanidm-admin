@@ -6,6 +6,11 @@ TAGS            := tui
 LDFLAGS         := -X main.version=$(VERSION)
 WINDOWS_LDFLAGS := -H=windowsgui
 
+# darwin builds are shipped as zipped .app bundles (APP_ID turns that on)
+PLATFORMS := linux/amd64 windows/amd64 darwin/arm64 darwin/amd64
+APP_ID    := io.github.demicloud.kanidm-admin
+APP_ICON  := build/$(NAME).png
+
 # Where `make deploy` copies test builds
 DEPLOY_DIR ?= /mnt/d/tools/kanidm-admin
 
@@ -35,6 +40,13 @@ deploy: build windows ## Copy linux + windows builds to DEPLOY_DIR for testing
 		cp build/$$f $(DEPLOY_DIR)/$$f; \
 		rm -f $(DEPLOY_DIR)/$$f.old 2>/dev/null || true; \
 	done
+
+# release cleans build/ first, then draws the icon again
+release: $(APP_ICON)
+
+$(APP_ICON): internal/app/icon.go
+	mkdir -p $(@D)
+	go run ./internal/tools/icogen $@
 
 icon: ## Rebuild the Windows .exe icon resource (needs MinGW-w64 windres)
 	mkdir -p build
