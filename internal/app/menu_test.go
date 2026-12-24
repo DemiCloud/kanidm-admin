@@ -105,6 +105,14 @@ func TestCredentialsTabWithHiddenPassword(t *testing.T) {
 			if s.Has("Load failed") {
 				t.Errorf("reports a failure:\n%s", s.Dump())
 			}
+			if tt.kind == kanidm.ServiceAccount {
+				if err := s.Invoke(ui.RoleButton, "Generate Password"); err != nil {
+					t.Fatal(err)
+				}
+				wait("unsure question", func() bool {
+					return strings.Contains(s.Dump(), "If it already has")
+				})
+			}
 		})
 	}
 }

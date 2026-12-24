@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/DemiCloud/DemiGlass/ui"
@@ -135,7 +136,21 @@ func (r *Root) serviceCredentials(cluster string, now func() kanidm.Entry) *mana
 		list, err := tokens(ctx, c)
 		return append(out, list...), err
 	}
-	generate := func() { r.generatePassword(cluster, now()) }
+	generate := func() {
+		has := func(key string) bool {
+			return slices.ContainsFunc(m.items, func(i item) bool { return i.key == key })
+		}
+		of := now().Get("name") + " on " + cluster
+		// Unknown until loaded, and to an account that may not see it.
+		question := "Generate a password for " + of + "? If it already has one, that one stops working."
+		switch {
+		case has(passwordKey):
+			question = "Replace the password of " + of + "? The old one stops working."
+		case m.loaded && !has(hiddenKey):
+			question = "Generate a password for " + of + "?"
+		}
+		r.generatePassword(cluster, now(), question)
+	}
 	m.extra = []button{{"Generate Password", generate}}
 	m.more = func(key string) []ui.MenuItem {
 		if key != passwordKey {

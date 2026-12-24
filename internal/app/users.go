@@ -642,9 +642,9 @@ func (r *Root) sessions(cluster string, now func() kanidm.Entry) *manager {
 	return m
 }
 
-func (r *Root) generatePassword(cluster string, e kanidm.Entry) {
+func (r *Root) generatePassword(cluster string, e kanidm.Entry, question string) {
 	name := e.Get("name")
-	r.app.ConfirmDanger("Generate password", "Replace the password of "+name+" on "+cluster+"? The old one stops working.", "Generate", func() {
+	r.app.ConfirmDanger("Generate password", question, "Generate", func() {
 		var secret string
 		r.run(cluster, "Generate password", true, func(ctx context.Context, c *kanidm.Client) (err error) {
 			secret, err = c.GeneratePassword(ctx, e.Get("uuid"))
