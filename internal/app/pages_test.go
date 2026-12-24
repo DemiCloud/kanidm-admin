@@ -40,6 +40,7 @@ func TestPages(t *testing.T) {
 		"/v1/person/p1/_attr/attested_passkeys":      `[]`,
 		"/v1/service_account/s1/_credential/_status": `{"creds":[{"uuid":"k2","type_":"GeneratedPassword"}]}`,
 		"/v1/person/p1/_attr/ssh_publickey":          `["laptop: ssh-ed25519 AAAAexample alice@example.com"]`,
+		"/v1/person/p1/_certificate":                 `[{"attrs": {"certificate": ["ab\n-----BEGIN CERTIFICATE-----\nMIIBdTCCARugAwIBAgIUGuTSbRESbeR7FVGfL3GI/dbJ7HEwCgYIKoZIzj0EAwIw\nEDEOMAwGA1UEAwwFYWxpY2UwHhcNMjYxMjI0MDkwOTM3WhcNMjcwMTIzMDkwOTM3\nWjAQMQ4wDAYDVQQDDAVhbGljZTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABDJR\n92nrdGcLgSiTbxLOkyYXUsL9le35CphGsEsHcTe13EgtIcWXU+AId5toMrCpXJyk\nHziFhY0GyCNlVx0/vJ+jUzBRMB0GA1UdDgQWBBRk91jhDaSCj2XC4YI5jE82nXHW\nyTAfBgNVHSMEGDAWgBRk91jhDaSCj2XC4YI5jE82nXHWyTAPBgNVHRMBAf8EBTAD\nAQH/MAoGCCqGSM49BAMCA0gAMEUCIQDjv7pGA2qBuMWcBXktA1uzcK68x2omBBW5\ncawxXAbYfgIgBZFe0hD+KRBAgsGSS71f+fLOIp70IUuRKlDyXrTfsN0=\n-----END CERTIFICATE-----\n"], "uuid": ["c1"]}}]`,
 		"/v1/person/p1/_radius":                      `"abcde-radius"`,
 		"/v1/service_account/s1/_api_token":          `[{"token_id":"t1","label":"nightly","issued_at":1700000000,"purpose":"readwrite"}]`,
 	}
@@ -536,6 +537,9 @@ func TestPages(t *testing.T) {
 	s.Key(ui.KeyTab, "ctrl")
 	wait("laptop")
 	shot("sshkeys")
+	s.Key(ui.KeyTab, "ctrl")
+	wait("CN=alice")
+	shot("certificates")
 	s.Key(ui.KeyTab, "ctrl")
 	wait("A RADIUS secret is set.")
 	shot("radius")

@@ -28,8 +28,8 @@ The screenshots show sample data.
 - **Overview** of each server: node reachability, TLS certificate, object
   counts, and accounts that have expired or expire within 30 days.
 - **Users and service accounts**: profile, validity period, group membership,
-  POSIX settings, SSH keys, API tokens, RADIUS secrets, login sessions, and
-  credential reset links with a QR code.
+  POSIX settings, SSH keys, client certificates, API tokens, RADIUS secrets,
+  login sessions, and credential reset links with a QR code.
 - **Groups**: list or tree view, members, POSIX settings and account policy.
 - **OAuth2 clients**: confidential and public clients, redirect URLs, scope and
   claim maps, images and client secrets.

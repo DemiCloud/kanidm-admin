@@ -36,8 +36,8 @@ type accountDialog struct {
 	details, unix              *formView
 	attrs                      [][2]string
 
-	groups, creds, keys, sessions *manager // each made when its tab is first shown
-	radius                        *radiusView
+	groups, creds, keys, sessions, certs *manager // each made when its tab is first shown
+	radius                               *radiusView
 }
 
 // openAccount opens the account. A service account waits for the names its
@@ -67,8 +67,8 @@ func (d *accountDialog) title() string {
 	return "Service account " + d.entry.Get("name")
 }
 
-// personWidth fits the eight tabs a person with POSIX can have.
-const personWidth = 720
+// personWidth fits the nine tabs a person with POSIX can have.
+const personWidth = 820
 
 func (r *Root) newAccountDialog(cluster string, e kanidm.Entry, all []kanidm.Entry) {
 	d := &accountDialog{r: r, cluster: cluster, entry: e, attrs: attributeRows(e)}
@@ -96,7 +96,7 @@ func (r *Root) newAccountDialog(cluster string, e kanidm.Entry, all []kanidm.Ent
 	}
 	added := []string{sessionsTitle}
 	if d.person() {
-		added = []string{radiusTitle, sessionsTitle}
+		added = []string{certificatesTitle, radiusTitle, sessionsTitle}
 	}
 	at := len(d.tabs.Titles) - 1 // before All attributes
 	d.tabs.Titles = slices.Insert(d.tabs.Titles, at, added...)
@@ -136,6 +136,10 @@ func (d *accountDialog) show() {
 	}
 	if d.tabs.Titles[d.tabs.Selected] == sessionsTitle {
 		list(&d.sessions, func() *manager { return d.r.sessions(d.cluster, now) })
+		return
+	}
+	if d.tabs.Titles[d.tabs.Selected] == certificatesTitle {
+		list(&d.certs, func() *manager { return d.r.certificates(d.cluster, now) })
 		return
 	}
 	if d.tabs.Titles[d.tabs.Selected] == radiusTitle {

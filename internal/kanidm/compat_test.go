@@ -8,10 +8,17 @@ package kanidm
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"image"
 	"image/png"
+	"math/big"
 	"net/url"
 	"os"
 	"slices"
@@ -49,6 +56,26 @@ func compatClient(t *testing.T, ctx context.Context, name, passwordEnv string) *
 		t.Fatalf("sign-in: %v %s", err, st.Denied)
 	}
 	return c.WithToken(st.Token)
+}
+
+// testCertificate is a fresh self-signed certificate in PEM form.
+func testCertificate(t *testing.T) string {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "alice"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 }
 
 // TestCompat makes the calls the app makes, in an order an empty directory
@@ -125,6 +152,22 @@ func TestCompat(t *testing.T) {
 			want, _ := time.Parse(time.RFC3339, at)
 			if t, err := time.Parse(time.RFC3339, got[0]); err != nil || !t.Equal(want) {
 				return fmt.Errorf("account_expire: %q %v", got[0], err)
+			}
+			return nil
+		}},
+		{"client certificate", func() error {
+			if err := c.AddCertificate(ctx, alice, testCertificate(t)); err != nil {
+				return err
+			}
+			got, err := c.Certificates(ctx, alice)
+			if err != nil || len(got) != 1 || !strings.HasPrefix(got[0].PEM, "-----BEGIN CERTIFICATE-----") {
+				return fmt.Errorf("certificates: %q %v", got, err)
+			}
+			if err := c.RemoveCertificate(ctx, got[0].UUID); err != nil {
+				return err
+			}
+			if got, err = c.Certificates(ctx, alice); err != nil || len(got) != 0 {
+				return fmt.Errorf("after removal: %q %v", got, err)
 			}
 			return nil
 		}},
