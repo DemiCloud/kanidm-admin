@@ -17,7 +17,7 @@ import (
 	"github.com/DemiCloud/kanidm-admin/internal/kanidm"
 )
 
-// TestSessions: a person's sessions are listed newest first, the app's own is
+// TestSessions: a service account's sessions are listed newest first, the app's own is
 // marked, and only revoking that one asks for a new sign-in.
 func TestSessions(t *testing.T) {
 	token := "h." + base64.RawURLEncoding.EncodeToString([]byte(`{"session_id":"mine","purpose":"readonly"}`)) + ".s"
@@ -86,8 +86,8 @@ func TestSessions(t *testing.T) {
 			}
 			wait("session", func() bool { _, c := root.signedIn(); return c != nil })
 
-			root.openAccount("test", kanidm.Entry{Attrs: kanidm.Attrs{kindAttr: {kanidm.Person}, "uuid": {"u1"}, "name": {"alice"}}})
-			s.Frame()
+			root.openAccount("test", kanidm.Entry{Attrs: kanidm.Attrs{kindAttr: {kanidm.ServiceAccount}, "uuid": {"u1"}, "name": {"alice"}}})
+			wait("Sessions tab", func() bool { _, ok := s.FindNode(ui.RoleTab, sessionsTitle); return ok })
 			if err := s.Invoke(ui.RoleTab, sessionsTitle); err != nil {
 				t.Fatal(err)
 			}
@@ -125,7 +125,7 @@ func TestSessions(t *testing.T) {
 	}
 }
 
-// A service account has sessions too, from signing in with its password.
+// Only service accounts have the tab: nobody else sees a person's sessions.
 func TestSessionsTabForServiceAccounts(t *testing.T) {
 	root := New(nil, &config.Config{})
 	s := ui.NewSim(ui.Config{Root: formRoot{&formView{}}}, 1000, 700)
@@ -137,5 +137,12 @@ func TestSessionsTabForServiceAccounts(t *testing.T) {
 	}
 	if _, ok := s.FindNode(ui.RoleTab, radiusTitle); ok {
 		t.Error("has a RADIUS tab")
+	}
+	s.Key(ui.KeyEscape) // close it: its tab would be found below
+	s.Frame()
+	root.newAccountDialog("test", kanidm.Entry{Attrs: kanidm.Attrs{kindAttr: {kanidm.Person}, "uuid": {"u1"}, "name": {"alice"}}}, nil)
+	s.Frame()
+	if _, ok := s.FindNode(ui.RoleTab, sessionsTitle); ok {
+		t.Error("a person has a Sessions tab")
 	}
 }

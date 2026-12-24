@@ -635,10 +635,7 @@ func (r *Root) sessions(cluster string, now func() kanidm.Entry) *manager {
 		})
 	m.removeName = "Revoke"
 	// The server answers with an empty list, not an error.
-	m.none = "None visible. By default only the account itself sees its sessions."
-	if now().Get(kindAttr) == kanidm.ServiceAccount {
-		m.none = "None visible. Sign-ins with an API token are not listed here."
-	}
+	m.none = "None visible. Sign-ins with an API token are not listed here."
 	return m
 }
 

@@ -553,8 +553,6 @@ func TestPages(t *testing.T) {
 	clickLast("Cancel")
 	s.Frame()
 	s.Key(ui.KeyTab, "ctrl")
-	wait("Issued")
-	s.Key(ui.KeyTab, "ctrl")
 	wait("Attribute")
 	shot("personattributes")
 	clickLast("Close")

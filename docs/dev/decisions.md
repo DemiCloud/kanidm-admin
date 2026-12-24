@@ -50,6 +50,7 @@ The app should do everything an administrator can do with the `kanidm` CLI or th
 - Setting credentials for people. An administrator sees and removes them, or sends a reset link.
 - Things only a user can do for their own account, application passwords among them.
 - Turning a service account into a person (deprecated upstream).
+- A Sessions tab on people: by default only the person sees their own sessions, so it was empty for administrators. Service accounts keep theirs.
 
 Not possible over the API, so not offered: showing a person's sessions to anyone else, custom access controls, writing `denied_name` from 1.10, reading back the WebAuthn attestation CA list, and browsing the schema.
 

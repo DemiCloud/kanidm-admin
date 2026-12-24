@@ -67,7 +67,7 @@ func (d *accountDialog) title() string {
 	return "Service account " + d.entry.Get("name")
 }
 
-// personWidth fits the nine tabs a person with POSIX can have.
+// personWidth fits the eight tabs a person with POSIX can have.
 const personWidth = 820
 
 func (r *Root) newAccountDialog(cluster string, e kanidm.Entry, all []kanidm.Entry) {
@@ -95,8 +95,8 @@ func (r *Root) newAccountDialog(cluster string, e kanidm.Entry, all []kanidm.Ent
 		OnChange: func(int) { d.show() },
 	}
 	added := []string{sessionsTitle}
-	if d.person() {
-		added = []string{certificatesTitle, radiusTitle, sessionsTitle}
+	if d.person() { // the server shows a person's sessions to nobody else
+		added = []string{certificatesTitle, radiusTitle}
 	}
 	at := len(d.tabs.Titles) - 1 // before All attributes
 	d.tabs.Titles = slices.Insert(d.tabs.Titles, at, added...)

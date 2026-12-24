@@ -16,7 +16,7 @@ func TestPersonTabsFit(t *testing.T) {
 	}}, nil)
 	s.Frame()
 	var total int32
-	for _, name := range []string{"Details", "Groups", "Credentials", "SSH keys", radiusTitle, sessionsTitle, posixTitle, "All attributes"} {
+	for _, name := range []string{"Details", "Groups", "Credentials", "SSH keys", certificatesTitle, radiusTitle, posixTitle, "All attributes"} {
 		n, ok := s.FindNode(ui.RoleTab, name)
 		if !ok {
 			t.Fatalf("no tab %q:\n%s", name, s.Dump())
