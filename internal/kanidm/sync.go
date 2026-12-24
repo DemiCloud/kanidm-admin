@@ -45,6 +45,12 @@ func (c *Client) SetSyncYield(ctx context.Context, id string, attrs []string) er
 	return c.send(ctx, http.MethodPut, append([]string{}, attrs...), SyncAccount, id, "_attr", SyncYield)
 }
 
+// ForceSyncRefresh discards the sync account's position in its source, so the
+// sync tool sends everything again on its next run.
+func (c *Client) ForceSyncRefresh(ctx context.Context, id string) error {
+	return c.Patch(ctx, SyncAccount, id, Attrs{"sync_cookie": {}})
+}
+
 // FinaliseSync makes Kanidm the owner of every imported entry and removes the
 // sync account. It cannot be undone.
 func (c *Client) FinaliseSync(ctx context.Context, id string) error {

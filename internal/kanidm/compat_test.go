@@ -564,6 +564,9 @@ func TestCompat(t *testing.T) {
 			if err := tokens(0); err != nil {
 				return err
 			}
+			if err := admin.ForceSyncRefresh(ctx, ipa); err != nil {
+				return fmt.Errorf("force refresh: %w", err)
+			}
 			for name, end := range map[string]func(*Client) error{
 				"finalise":  func(who *Client) error { return who.FinaliseSync(ctx, ipa) },
 				"terminate": func(who *Client) error { return who.TerminateSync(ctx, ipa) },

@@ -45,6 +45,7 @@ func newSyncPage(r *Root) *listPage {
 			{Separator: true},
 			do("Generate token", r.generateSyncToken),
 			destroy,
+			do("Force refresh", r.forceSyncRefresh),
 			{Separator: true},
 			do("Finalise", r.finaliseSync),
 			do("Terminate", r.terminateSync),
@@ -104,6 +105,16 @@ func (r *Root) destroySyncToken(cluster string, e kanidm.Entry) {
 		"? The sync tool stops working.", "Destroy", func() {
 		r.run(cluster, "Destroy sync token", true, func(ctx context.Context, c *kanidm.Client) error {
 			return c.DeleteSyncToken(ctx, uuid)
+		}, nil)
+	})
+}
+
+func (r *Root) forceSyncRefresh(cluster string, e kanidm.Entry) {
+	name, uuid := e.Get("name"), e.Get("uuid")
+	r.app.Confirm("Force refresh", "Make the sync tool of "+name+" on "+cluster+
+		" send every entry again on its next run?", "Refresh", func() {
+		r.run(cluster, "Force refresh", true, func(ctx context.Context, c *kanidm.Client) error {
+			return c.ForceSyncRefresh(ctx, uuid)
 		}, nil)
 	})
 }
