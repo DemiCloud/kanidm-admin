@@ -22,10 +22,10 @@ func TestParseKey(t *testing.T) {
 	}
 }
 
-func TestWholeSeconds(t *testing.T) {
+func TestPositive(t *testing.T) {
 	for in, want := range map[string]bool{"": true, "3600": true, "0": false, "-1": false, "1.5": false, "1h": false} {
-		if wholeSeconds(in) != want {
-			t.Errorf("wholeSeconds(%q) = %v", in, !want)
+		if positive(in) != want {
+			t.Errorf("positive(%q) = %v", in, !want)
 		}
 	}
 }

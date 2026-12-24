@@ -41,6 +41,11 @@ func (c *Client) SetClaimJoin(ctx context.Context, rs, claim, join string) error
 
 // SetImage uploads a client's image. The type comes from the file name.
 func (c *Client) SetImage(ctx context.Context, rs, filename string, data []byte) error {
+	return c.upload(ctx, apiPath(OAuth2, rs, "_image"), filename, data)
+}
+
+// upload posts an image to path.
+func (c *Client) upload(ctx context.Context, path, filename string, data []byte) error {
 	ctype := imageTypes[strings.ToLower(filepath.Ext(filename))]
 	switch {
 	case ctype == "":
@@ -61,7 +66,7 @@ func (c *Client) SetImage(ctx context.Context, rs, filename string, data []byte)
 	if err := w.Close(); err != nil {
 		return err
 	}
-	resp, err := c.roundTrip(ctx, http.MethodPost, apiPath(OAuth2, rs, "_image"),
+	resp, err := c.roundTrip(ctx, http.MethodPost, path,
 		map[string]string{"Content-Type": w.FormDataContentType()}, body.Bytes())
 	if err != nil {
 		return err

@@ -589,6 +589,71 @@ func TestCompat(t *testing.T) {
 			}
 			return nil
 		}},
+		// Last: revoking a domain key can end the sessions used above.
+		{"domain settings", func() error {
+			if _, visible, err := c.Domain(ctx); err != nil && !is404(err) || visible {
+				return fmt.Errorf("idm_admin: visible %v: %w", visible, err)
+			}
+			domain := func() (Entry, error) {
+				e, visible, err := admin.Domain(ctx)
+				if err == nil && !visible {
+					err = errors.New("admin cannot see the domain")
+				}
+				return e, err
+			}
+			for attr, v := range map[string]string{
+				DomainDisplayName: "Compat", DomainLDAPBaseDN: "dc=compat,dc=example,dc=com", LDAPMaxAttrs: "32",
+				DomainRecovery: "true", DomainEasterEggs: "true", LDAPUnixBind: "false",
+			} {
+				err := admin.SetDomainAttr(ctx, attr, v)
+				// 1.8 does not let admin change the easter eggs.
+				if err != nil && (strings.Contains(err.Error(), "invalidattributename") || attr == DomainEasterEggs && NeedsWrite(err)) {
+					t.Logf("no %s on this release", attr)
+					continue
+				}
+				if err != nil {
+					return fmt.Errorf("set %s: %w", attr, err)
+				}
+				if e, err := domain(); err != nil || e.Get(attr) != v {
+					return fmt.Errorf("%s reads %q: %w", attr, e.Get(attr), err)
+				}
+				if err := admin.SetDomainAttr(ctx, attr); err != nil {
+					return fmt.Errorf("clear %s: %w", attr, err)
+				}
+				if e, err := domain(); err != nil || e.Get(attr) == v {
+					return fmt.Errorf("%s still set: %w", attr, err)
+				}
+			}
+			var b bytes.Buffer
+			if err := png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
+				return err
+			}
+			if err := admin.SetDomainImage(ctx, "logo.png", b.Bytes()); err != nil {
+				return fmt.Errorf("image: %w", err)
+			}
+			if e, err := domain(); err != nil || e.Get("image") == "" {
+				return fmt.Errorf("image not shown: %w", err)
+			}
+			if err := admin.DeleteDomainImage(ctx); err != nil {
+				return fmt.Errorf("delete image: %w", err)
+			}
+			if e, err := domain(); err != nil || e.Get("image") != "" {
+				return fmt.Errorf("image still shown: %w", err)
+			}
+			e, err := domain()
+			if err != nil {
+				return err
+			}
+			for _, v := range e.Attrs["key_internal_data"] {
+				if id, rest, ok := strings.Cut(v, ":"); ok && strings.HasPrefix(strings.TrimSpace(rest), "valid jws_es256") {
+					if err := admin.RevokeDomainKey(ctx, id); err != nil {
+						return fmt.Errorf("revoke: %w", err)
+					}
+					return nil
+				}
+			}
+			return fmt.Errorf("no signing key in %q", e.Attrs["key_internal_data"])
+		}},
 	}
 	for _, s := range steps {
 		if err := s.do(); err != nil {
@@ -596,4 +661,9 @@ func TestCompat(t *testing.T) {
 		}
 		t.Log("ok", s.name)
 	}
+}
+
+func is404(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Status == 404
 }

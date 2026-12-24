@@ -33,8 +33,8 @@ const (
 
 const refreshAttr = "oauth2_refresh_token_expiry"
 
-// wholeSeconds is true of nothing and of a number above zero.
-func wholeSeconds(v string) bool {
+// positive is true of nothing and of a number above zero.
+func positive(v string) bool {
 	n, err := strconv.ParseUint(v, 10, 32)
 	return v == "" || err == nil && n > 0
 }
@@ -187,7 +187,7 @@ func (d *clientDialog) save() {
 		r.app.Toast("Nothing to save")
 	case d.name.val() == "":
 		r.app.Alert("Save "+name, "Name cannot be empty.")
-	case !wholeSeconds(d.refresh.val()):
+	case !positive(d.refresh.val()):
 		r.app.Alert("Save "+name, "The refresh token lifetime is a number of seconds, or empty for the default.")
 	default:
 		r.record(d.cluster, "Save "+name, attrsChange(kanidm.OAuth2, e.Get("uuid"), slices.Sorted(maps.Keys(patch)), func(ctx context.Context, c *kanidm.Client) error {
@@ -199,7 +199,11 @@ func (d *clientDialog) save() {
 // imageForm takes an image from a file or a web address: typed, browsed for
 // or dropped on the window. A terminal has no drop or, maybe, file dialog.
 func (d *clientDialog) imageForm() {
-	r := d.r
+	d.src, d.image = d.r.imageInput(func() string { return "Image of " + d.entry.Get("name") })
+}
+
+// imageInput is the source field of an image, and the form that holds it.
+func (r *Root) imageInput(title func() string) (*input, *formView) {
 	src := text("Image", "", "Path or URL, or drop one here")
 	set := func(v string) {
 		src.set(v)
@@ -207,7 +211,7 @@ func (d *clientDialog) imageForm() {
 	}
 	src.browse = func() {
 		r.app.OpenFile(ui.FileDialog{
-			Title:   "Image of " + d.entry.Get("name"),
+			Title:   title(),
 			Filters: []ui.FileFilter{{Name: "Images", Exts: []string{"png", "jpg", "jpeg", "gif", "webp", "svg"}}},
 		}, func(path string, err error) {
 			switch {
@@ -218,8 +222,7 @@ func (d *clientDialog) imageForm() {
 			}
 		})
 	}
-	d.src = src
-	d.image = &formView{inputs: []*input{src}, zone: &ui.DropZone{
+	return src, &formView{inputs: []*input{src}, zone: &ui.DropZone{
 		Kinds: ui.DropFiles | ui.DropText,
 		Hint:  "Drop the image",
 		Drop: func(data ui.DragData) {

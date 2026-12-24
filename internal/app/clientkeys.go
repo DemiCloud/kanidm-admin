@@ -38,30 +38,38 @@ func parseKey(v string) (item, bool) {
 	return item{id, []string{id, use, p[0], from}}, true
 }
 
+func keyColumns() []ui.Column {
+	return []ui.Column{{Title: "Key ID", Width: 130}, {Title: "Use", Width: 200}, {Title: "Status", Width: 80}, {Title: "Valid from", Width: 150}}
+}
+
+// keyItems are the rows for key values: keys in use first, the newest of them
+// at the top.
+func keyItems(values []string) []item {
+	var out []item
+	for _, v := range values {
+		if it, ok := parseKey(v); ok {
+			out = append(out, it)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b item) int {
+		if av, bv := a.cols[2] == "valid", b.cols[2] == "valid"; av != bv {
+			if av {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(b.cols[3], a.cols[3])
+	})
+	return out
+}
+
 // clientKeyList shows the keys a client's tokens are signed and encrypted with.
 func (r *Root) clientKeyList(cluster string, e kanidm.Entry) *manager {
 	name, uuid := e.Get("name"), e.Get("uuid")
-	columns := []ui.Column{{Title: "Key ID", Width: 130}, {Title: "Use", Width: 200}, {Title: "Status", Width: 80}, {Title: "Valid from", Width: 150}}
-	m := r.newManager(cluster, "Rotate Keys", columns,
+	m := r.newManager(cluster, "Rotate Keys", keyColumns(),
 		func(ctx context.Context, c *kanidm.Client) ([]item, error) {
 			got, err := clientEntry(ctx, c, uuid)
-			var out []item
-			for _, v := range got.Attrs[keyDataAttr] {
-				if it, ok := parseKey(v); ok {
-					out = append(out, it)
-				}
-			}
-			// Keys in use first, the newest of them at the top.
-			slices.SortStableFunc(out, func(a, b item) int {
-				if av, bv := a.cols[2] == "valid", b.cols[2] == "valid"; av != bv {
-					if av {
-						return -1
-					}
-					return 1
-				}
-				return strings.Compare(b.cols[3], a.cols[3])
-			})
-			return out, err
+			return keyItems(got.Attrs[keyDataAttr]), err
 		},
 		func() {
 			r.app.ConfirmDanger("Rotate keys", "Make new keys for "+name+" on "+cluster+"? Tokens signed with the old ones stay valid. It cannot be undone.", "Rotate", func() {

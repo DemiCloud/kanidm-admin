@@ -33,7 +33,8 @@ The screenshots show sample data.
 - **Groups**: list or tree view, members, POSIX settings and account policy.
 - **OAuth2 clients**: confidential and public clients, redirect URLs, scope and
   claim maps, images and client secrets.
-- **Sync accounts**, the password badlist and the denied names list.
+- **Sync accounts**, domain settings, the password badlist and the denied names
+  list.
 - **Recycle bin**: restore deleted entries.
 - **Editing in place**, with search filters, selectable columns and undo.
 - **Several servers** in one configuration, switched from **File > Connect**.

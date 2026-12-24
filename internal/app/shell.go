@@ -174,6 +174,7 @@ func (r *Root) systemMenu() []ui.MenuItem {
 	cluster, client := r.signedIn()
 	return []ui.MenuItem{
 		{Separator: true},
+		{Label: "Domain se&ttings…", Disabled: client == nil, Do: func() { r.openDomain(cluster) }},
 		{Label: "Password &badlist…", Disabled: client == nil, Do: func() { r.passwordBadlist(cluster) }},
 		{Label: "Denied na&mes…", Disabled: client == nil, Do: func() { r.deniedNames(cluster) }},
 	}
