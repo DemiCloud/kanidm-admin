@@ -490,13 +490,13 @@ type manager struct {
 	addName string           // the label of the button for add
 	remove  func(key string) // nil: nothing can be removed
 	edit    func(key string) // nil: nothing can be edited; set with onEdit
-	extra   []button         // after Remove
+	extra   []button         // after Edit
 	note    string           // after the buttons
 
 	// info, if set, is loaded with the list and replaces note and extra.
 	info func(ctx context.Context, c *kanidm.Client) (string, []button, error)
 
-	removeName string // the label of the button for remove; "" is Remove
+	removeName string // what the menu calls remove; "" is Remove
 	none       string // what an empty list says; "" is None
 }
 
@@ -567,25 +567,49 @@ func (m *manager) Draw(c *ui.Canvas, rect ui.Rect) {
 		}
 		x += c.Button("Edit", x, rect.Y, 0, edit) + c.Cols(8, 1)
 	}
-	if m.remove != nil {
-		var remove func()
-		if key, ok := m.selected(); ok {
-			remove = func() { m.remove(key) }
-		}
-		x += c.Button(cmp.Or(m.removeName, "Remove"), x, rect.Y, 0, remove) + c.Cols(8, 1)
-	}
 	for _, b := range m.extra {
 		x += c.Button(b.label, x, rect.Y, 0, b.do) + c.Cols(8, 1)
 	}
 	if m.note != "" {
 		c.Text(m.note, x, rect.Y+(c.RowHeight()-c.LineHeight(14, false))/2, 14, false, c.Theme().Muted)
 	}
-	top := rect.Y + c.RowHeight() + c.Rows(8, 0)
+	top := rect.Y
+	if x > rect.X || m.note != "" { // a list with nothing above it starts at the top
+		top += c.RowHeight() + c.Rows(8, 0)
+	}
 	m.table.Draw(c, ui.Rect{X: rect.X, Y: top, W: rect.W, H: rect.Y + rect.H - top})
 }
 
 // Event implements ui.View.
-func (m *manager) Event(e ui.Event) bool { return m.table.Event(e) }
+func (m *manager) Event(e ui.Event) bool {
+	if m.table.Event(e) {
+		return true
+	}
+	// Delete removes the selected row, unless it was meant for a text field.
+	if e.Kind == ui.EventKey && e.Key == ui.KeyDelete && m.remove != nil && m.r.app.Focused() == nil {
+		if key, ok := m.selected(); ok {
+			m.remove(key)
+			return true
+		}
+	}
+	return false
+}
+
+// menu is what a right-click on a row offers.
+func (m *manager) menu(row int) []ui.MenuItem {
+	if row < 0 || row >= len(m.items) {
+		return nil
+	}
+	key := m.items[row].key
+	var items []ui.MenuItem
+	if m.edit != nil {
+		items = append(items, ui.MenuItem{Label: "Edit", Do: func() { m.edit(key) }})
+	}
+	if m.remove != nil {
+		items = append(items, ui.MenuItem{Label: cmp.Or(m.removeName, "Remove"), Do: func() { m.remove(key) }})
+	}
+	return items
+}
 
 // newManager is a list that a tab or a dialog shows. add and remove usually
 // end in r.run, which makes the list reload.
@@ -612,6 +636,7 @@ func (m *manager) show(columns []ui.Column) {
 		Len:     func() int { return len(m.items) },
 		Cell:    func(row, col int) string { return m.items[row].cols[col] },
 		Key:     func(row int) string { return m.items[row].key },
+		OnMenu:  m.menu,
 	}
 	m.refresh()
 }

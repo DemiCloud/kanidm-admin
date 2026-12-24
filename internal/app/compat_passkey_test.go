@@ -247,6 +247,16 @@ func TestCompatRemoveCredentials(t *testing.T) {
 	if p := password(kanidm.ServiceAccount, bot); p == nil {
 		t.Error("no password after generating one")
 	}
+	// admin may list the API tokens of this one but not see its password.
+	if err := admin.AddAttr(ctx, kanidm.Group, "idm_radius_servers", "member", bot); err != nil {
+		t.Fatal(err)
+	}
+	other := compatSignIn(t, ctx, "admin", "KANIDM_COMPAT_ADMIN_PASSWORD_FILE")
+	for kind, id := range map[string]string{kanidm.Person: user, kanidm.ServiceAccount: bot} {
+		if _, err := other.Password(ctx, kind, id); !errors.Is(err, kanidm.ErrCredentialHidden) {
+			t.Errorf("%s as admin: %v", kind, err)
+		}
+	}
 	remove("service account password", admin.RemovePassword(ctx, kanidm.ServiceAccount, bot))
 	if p := password(kanidm.ServiceAccount, bot); p != nil {
 		t.Errorf("after removing: %+v", p)

@@ -101,7 +101,7 @@ func TestSessions(t *testing.T) {
 				}
 			}
 			clickLast(tt.row)
-			clickLast("Revoke") // the button above the list
+			s.Key(ui.KeyDelete)
 			has("Revoke this session")
 			if got := s.Has("sign this app out"); got != tt.own {
 				t.Errorf("warns of signing out: %v, want %v\n%s", got, tt.own, s.Dump())

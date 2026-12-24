@@ -32,6 +32,33 @@ func TestPassword(t *testing.T) {
 	}
 }
 
+// An account that may not see a password is told so, however the server words
+// it; other failures stay failures.
+func TestPasswordHidden(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+		hidden bool
+	}{
+		{"no entry", http.StatusNotFound, `"nomatchingentries"`, true},
+		{"high-privilege service account", http.StatusInternalServerError, `{"missingattribute":"displayname"}`, true},
+		{"another failure", http.StatusInternalServerError, `"backend"`, false},
+		{"not found otherwise", http.StatusNotFound, ``, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				io.WriteString(w, tc.body)
+			})
+			_, err := c.Password(context.Background(), ServiceAccount, "backup")
+			if err == nil || errors.Is(err, ErrCredentialHidden) != tc.hidden {
+				t.Errorf("got %v, want hidden %v", err, tc.hidden)
+			}
+		})
+	}
+}
+
 func TestRemoveCredentials(t *testing.T) {
 	const (
 		begin  = "GET /v1/person/alice/_credential/_update"

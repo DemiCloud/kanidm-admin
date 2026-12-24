@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 )
 
 // ErrCredentialPolicy says that a removal would leave credentials the account
@@ -21,6 +22,10 @@ type Password struct {
 	BackupCodes  int // unused ones
 }
 
+// ErrCredentialHidden is returned by Password for an account that the signed-in
+// one may not see the password of.
+var ErrCredentialHidden = errors.New("kanidm: this account may not see the password")
+
 // Password returns what the account of kind has, or nil without a password.
 // Passkeys are not part of it; see the passkeys and attested_passkeys
 // attributes.
@@ -30,7 +35,15 @@ func (c *Client) Password(ctx context.Context, kind, id string) (*Password, erro
 			Type json.RawMessage `json:"type_"`
 		} `json:"creds"`
 	}
-	if err := c.do(ctx, http.MethodGet, apiPath(kind, id, "_credential", "_status"), nil, &out); err != nil || len(out.Creds) == 0 {
+	err := c.do(ctx, http.MethodGet, apiPath(kind, id, "_credential", "_status"), nil, &out)
+	// The server says it as a missing entry, or for a service account in a
+	// high-privilege group as a missing attribute.
+	var e *Error
+	if errors.As(err, &e) && (e.Status == http.StatusNotFound && strings.Contains(e.Body, "nomatchingentries") ||
+		e.Status == http.StatusInternalServerError && strings.Contains(e.Body, "missingattribute")) {
+		return nil, ErrCredentialHidden
+	}
+	if err != nil || len(out.Creds) == 0 {
 		return nil, err
 	}
 	// The type is a name, or an object with the name as its only key.

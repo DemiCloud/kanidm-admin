@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -24,7 +25,7 @@ func (r *Root) credentials(cluster string, e kanidm.Entry) *manager {
 	m := r.newManager(cluster, "", []ui.Column{{Title: "Credential", Width: 160}, {Title: "Details", Width: 420}},
 		func(ctx context.Context, c *kanidm.Client) ([]item, error) {
 			p, err := c.Password(ctx, kanidm.Person, id)
-			if err != nil {
+			if err != nil && !errors.Is(err, kanidm.ErrCredentialHidden) {
 				return nil, err
 			}
 			out := passwordItems(p)
@@ -63,8 +64,19 @@ func (r *Root) credentials(cluster string, e kanidm.Entry) *manager {
 			r.run(cluster, "Remove "+what, true, do, nil)
 		})
 	}
+	m.info = func(ctx context.Context, c *kanidm.Client) (string, []button, error) {
+		_, err := c.Password(ctx, kanidm.Person, id)
+		if errors.Is(err, kanidm.ErrCredentialHidden) {
+			return passwordHidden, nil, nil
+		}
+		return "", nil, err
+	}
+	m.refresh()
 	return m
 }
+
+// passwordHidden is said in place of a password the signed-in account may not see.
+const passwordHidden = "Password not visible to this account"
 
 // passwordItems lists a password and, apart, what can be removed from it alone.
 func passwordItems(p *kanidm.Password) []item {
@@ -107,7 +119,10 @@ func (r *Root) passwordInfo(m *manager, cluster string, e kanidm.Entry) {
 	m.extra = []button{generate, {"Remove Password", nil}}
 	m.info = func(ctx context.Context, c *kanidm.Client) (string, []button, error) {
 		p, err := c.Password(ctx, kanidm.ServiceAccount, id)
-		if p == nil {
+		switch {
+		case errors.Is(err, kanidm.ErrCredentialHidden):
+			return passwordHidden, []button{generate, {"Remove Password", nil}}, nil
+		case p == nil:
 			return "No password", []button{generate, {"Remove Password", nil}}, err
 		}
 		return "Password set", []button{generate, {"Remove Password", remove}}, err

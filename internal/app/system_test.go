@@ -167,7 +167,16 @@ func TestSystemLists(t *testing.T) {
 			s.Type("d14999")
 			has("1 of 5001")
 			click("password14999")
-			click("Remove")
+			click("d14999")
+			s.Key(ui.KeyDelete) // in the search box it edits text
+			s.Frame()
+			if s.Has("from the password badlist") {
+				t.Fatalf("Delete in the search box asked to remove:\n%.4000s", s.Dump())
+			}
+			s.Type("d14999")
+			has("1 of 5001")
+			click("password14999")
+			s.Key(ui.KeyDelete)
 			has("Remove password14999 from the password badlist on test?")
 			click("Remove")
 			sent(`DELETE /v1/system/_attr/badlist_password ["password14999"]`)
