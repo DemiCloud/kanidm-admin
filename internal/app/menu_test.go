@@ -98,7 +98,7 @@ func TestCredentialsTabWithHiddenPassword(t *testing.T) {
 				t.Fatal(err)
 			}
 			wait(tt.row, func() bool { return s.Has(tt.row) })
-			wait("note", func() bool { return s.Has(passwordHidden) })
+			wait("password row", func() bool { return s.Has(passwordHidden) })
 			if tt.kind == kanidm.Person && !s.Has("Generate Reset Link") {
 				t.Errorf("no reset link button:\n%s", s.Dump())
 			}

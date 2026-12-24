@@ -29,6 +29,9 @@ func (r *Root) credentials(cluster string, e kanidm.Entry) *manager {
 				return nil, err
 			}
 			out := passwordItems(p)
+			if err != nil {
+				out = []item{{hiddenKey, []string{"Password", passwordHidden}}}
+			}
 			for _, k := range passkeyAttrs {
 				labels, err := c.Attr(ctx, kanidm.Person, id, k.attr)
 				if err != nil {
@@ -41,6 +44,9 @@ func (r *Root) credentials(cluster string, e kanidm.Entry) *manager {
 			return out, nil
 		}, nil, nil)
 	m.remove = func(key string) {
+		if key == hiddenKey {
+			return
+		}
 		kind, label, _ := strings.Cut(key, ":")
 		var what, warning string
 		var do call
@@ -64,13 +70,16 @@ func (r *Root) credentials(cluster string, e kanidm.Entry) *manager {
 			r.run(cluster, "Remove "+what, true, do, nil)
 		})
 	}
-	m.info = passwordNote(kanidm.Person, id)
 	m.refresh()
 	return m
 }
 
-// passwordHidden is said in place of a password the signed-in account may not see.
-const passwordHidden = "Password not visible to this account"
+// The server does not tell an account that may not see a password whether one
+// is set, so its row says only that, and offers nothing.
+const (
+	passwordHidden = "Not visible to this account"
+	hiddenKey      = "password-hidden"
+)
 
 // passwordItems lists a password and, apart, what can be removed from it alone.
 func passwordItems(p *kanidm.Password) []item {
@@ -98,17 +107,6 @@ func passwordItems(p *kanidm.Password) []item {
 	return out
 }
 
-// passwordNote has a list say when the password of an account is not to be seen.
-func passwordNote(kind, id string) func(context.Context, *kanidm.Client) (string, error) {
-	return func(ctx context.Context, c *kanidm.Client) (string, error) {
-		_, err := c.Password(ctx, kind, id)
-		if errors.Is(err, kanidm.ErrCredentialHidden) {
-			return passwordHidden, nil
-		}
-		return "", err
-	}
-}
-
 // passwordKey is the row of a password; token rows are keyed by token ID.
 const passwordKey = "password"
 
@@ -124,6 +122,9 @@ func (r *Root) serviceCredentials(cluster string, now func() kanidm.Entry) *mana
 			return nil, err
 		}
 		var out []item
+		if err != nil {
+			out = []item{{hiddenKey, []string{"Password", passwordHidden, "", "", ""}}}
+		}
 		if p != nil {
 			detail := ""
 			if p.Kind == "GeneratedPassword" {
@@ -134,7 +135,6 @@ func (r *Root) serviceCredentials(cluster string, now func() kanidm.Entry) *mana
 		list, err := tokens(ctx, c)
 		return append(out, list...), err
 	}
-	m.info = passwordNote(kanidm.ServiceAccount, id)
 	generate := func() { r.generatePassword(cluster, now()) }
 	m.extra = []button{{"Generate Password", generate}}
 	m.more = func(key string) []ui.MenuItem {
@@ -144,6 +144,9 @@ func (r *Root) serviceCredentials(cluster string, now func() kanidm.Entry) *mana
 		return []ui.MenuItem{{Label: "Generate New Password", Do: generate}}
 	}
 	m.remove = func(key string) {
+		if key == hiddenKey {
+			return
+		}
 		if key != passwordKey {
 			destroy(key)
 			return

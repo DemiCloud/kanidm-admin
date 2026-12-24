@@ -493,9 +493,6 @@ type manager struct {
 	extra   []button         // after Edit
 	note    string           // after the buttons
 
-	// info, if set, is loaded with the list and replaces note.
-	info func(ctx context.Context, c *kanidm.Client) (string, error)
-
 	// more is what the menu of a row offers above Edit and Remove.
 	more func(key string) []ui.MenuItem
 
@@ -511,22 +508,16 @@ func (m *manager) refresh() {
 	}
 	m.gen = m.r.gen
 	m.seq++
-	seq, load, info := m.seq, m.load, m.info // both may be replaced while this runs
+	seq, load := m.seq, m.load // may be replaced while this runs
 	var got []item
-	var note string
 	m.r.run(m.cluster, "Load", false, func(ctx context.Context, c *kanidm.Client) (err error) {
-		if got, err = load(ctx, c); err == nil && info != nil {
-			note, err = info(ctx, c)
-		}
+		got, err = load(ctx, c)
 		return err
 	}, func() {
 		if seq != m.seq {
 			return
 		}
 		m.items, m.loaded = got, true
-		if info != nil {
-			m.note = note
-		}
 		m.table.Refresh()
 	})
 }
@@ -599,7 +590,7 @@ func (m *manager) Event(e ui.Event) bool {
 
 // menu is what a right-click on a row offers.
 func (m *manager) menu(row int) []ui.MenuItem {
-	if row < 0 || row >= len(m.items) {
+	if row < 0 || row >= len(m.items) || m.items[row].key == hiddenKey {
 		return nil
 	}
 	key := m.items[row].key
