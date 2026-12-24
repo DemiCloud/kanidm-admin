@@ -520,6 +520,19 @@ func (r *Root) credentials(cluster string, e kanidm.Entry) *manager {
 
 func unixTime(s int64) string { return time.Unix(s, 0).Format("2006-01-02 15:04") }
 
+// accessLabel words the purpose of a session or API token. A
+// privilegecapable session is read-only until its owner authenticates again,
+// and a token without a purpose is read-only.
+func accessLabel(purpose string) string {
+	switch purpose {
+	case "", "readonly", "privilegecapable":
+		return "Read-only"
+	case "readwrite":
+		return "Read/write"
+	}
+	return purpose
+}
+
 // apiTokens lists the tokens of the account that now returns, as last loaded.
 func (r *Root) apiTokens(cluster string, now func() kanidm.Entry) *manager {
 	id := now().Get("uuid")
@@ -529,14 +542,11 @@ func (r *Root) apiTokens(cluster string, now func() kanidm.Entry) *manager {
 			tokens, err := c.APITokens(ctx, id)
 			var out []item
 			for _, t := range tokens {
-				expiry, purpose := "never", t.Purpose
+				expiry := "never"
 				if t.Expiry != nil {
 					expiry = unixTime(*t.Expiry)
 				}
-				if purpose == "" {
-					purpose = "readonly"
-				}
-				out = append(out, item{t.TokenID, []string{t.Label, purpose, unixTime(t.Issued), expiry}})
+				out = append(out, item{t.TokenID, []string{t.Label, accessLabel(t.Purpose), unixTime(t.Issued), expiry}})
 			}
 			return out, err
 		},
@@ -609,9 +619,9 @@ func (r *Root) sessions(cluster string, now func() kanidm.Entry) *manager {
 					expiry = unixTime(s.State.Expiry)
 				}
 				if s.SessionID == own.ID {
-					current = "this app"
+					current = "This session"
 				}
-				out = append(out, item{s.SessionID, []string{unixTime(s.Issued), expiry, s.Purpose, current}})
+				out = append(out, item{s.SessionID, []string{unixTime(s.Issued), expiry, accessLabel(s.Purpose), current}})
 			}
 			return out, err
 		},

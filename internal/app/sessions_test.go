@@ -26,8 +26,8 @@ func TestSessions(t *testing.T) {
 		id        string
 		own       bool
 	}{
-		{"another", "privilegecapable", "other", false},
-		{"own", "this app", "mine", true},
+		{"another", "Read/write", "other", false},
+		{"own", "This session", "mine", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -47,7 +47,7 @@ func TestSessions(t *testing.T) {
 					w.Write([]byte(`{"youare":{"attrs":{"uuid":["u1"],"spn":["alice@idm.example.com"]}}}`))
 				case r.URL.Path == "/v1/account/u1/_user_auth_token":
 					w.Write([]byte(`[{"session_id":"mine","state":"neverexpires","issued_at":1600000000,"purpose":"readonly"},` +
-						`{"session_id":"other","state":{"expiresat":1800000000},"issued_at":1700000000,"purpose":"privilegecapable"}]`))
+						`{"session_id":"other","state":{"expiresat":1800000000},"issued_at":1700000000,"purpose":"readwrite"}]`))
 				default:
 					w.Write([]byte("[]"))
 				}
@@ -91,8 +91,8 @@ func TestSessions(t *testing.T) {
 			if err := s.Invoke(ui.RoleTab, sessionsTitle); err != nil {
 				t.Fatal(err)
 			}
-			has("this app")
-			if dump := s.Dump(); strings.Index(dump, `"privilegecapable"`) > strings.Index(dump, `"readonly"`) {
+			has("This session")
+			if dump := s.Dump(); strings.Index(dump, `"Read/write"`) > strings.Index(dump, `"Read-only"`) {
 				t.Errorf("not newest first:\n%s", dump)
 			}
 			if path := os.Getenv("SIM_PNG"); path != "" {
