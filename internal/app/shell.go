@@ -177,6 +177,8 @@ func (r *Root) systemMenu() []ui.MenuItem {
 		{Label: "Domain se&ttings…", Disabled: client == nil, Do: func() { r.openDomain(cluster) }},
 		{Label: "Password &badlist…", Disabled: client == nil, Do: func() { r.passwordBadlist(cluster) }},
 		{Label: "Denied na&mes…", Disabled: client == nil, Do: func() { r.deniedNames(cluster) }},
+		{Label: "Message &queue…", Disabled: client == nil, Do: func() { r.messageQueue(cluster) }},
+		{Label: "Server featu&res…", Disabled: client == nil, Do: func() { r.serverFeatures(cluster) }},
 	}
 }
 

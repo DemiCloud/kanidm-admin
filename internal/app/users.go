@@ -126,7 +126,7 @@ func (r *Root) userActions(cluster string, e kanidm.Entry) []ui.MenuItem {
 	}
 	items := []ui.MenuItem{do("Open", r.openAccount)}
 	if e.Get(kindAttr) == kanidm.Person {
-		items = append(items, do("Generate Reset Link", r.resetLink))
+		items = append(items, do("Generate Reset Link", r.resetLink), do("Send Test Message", r.sendTestMessage))
 	}
 	return append(items, ui.MenuItem{Separator: true}, do("Delete", r.deleteEntry))
 }

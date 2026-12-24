@@ -171,6 +171,69 @@ func TestCompat(t *testing.T) {
 			}
 			return nil
 		}},
+		{"message queue", func() error {
+			if err := c.Patch(ctx, Person, alice, Attrs{"mail": {"alice@example.com"}}); err != nil {
+				return err
+			}
+			if err := c.SendTestMessage(ctx, alice); err != nil {
+				return err
+			}
+			queued := func() (Message, error) {
+				all, err := c.Messages(ctx)
+				if err != nil || len(all) != 1 || !slices.Equal(all[0].To, []string{"alice@example.com"}) || all[0].Template == "" {
+					return Message{}, fmt.Errorf("queue: %+v %v", all, err)
+				}
+				return all[0], nil
+			}
+			msg, err := queued()
+			if err != nil || msg.SentAt != "" {
+				return fmt.Errorf("new message: %+v %v", msg, err)
+			}
+			if err := c.MarkSent(ctx, msg.ID); err != nil {
+				return err
+			}
+			if msg, err = queued(); err != nil || msg.SentAt == "" {
+				return fmt.Errorf("after marking: %+v %v", msg, err)
+			}
+			switch err := c.Resend(ctx, msg.ID); {
+			case errors.Is(err, ErrNoResend):
+				t.Log("no resend on this release")
+			case err != nil:
+				return err
+			default:
+				if msg, err = queued(); err != nil || msg.SentAt != "" {
+					return fmt.Errorf("after resend: %+v %v", msg, err)
+				}
+			}
+			return nil
+		}},
+		{"features", func() error {
+			got, supported, err := admin.Features(ctx)
+			if err != nil {
+				return err
+			}
+			if !supported {
+				t.Log("no features on this release")
+				return nil
+			}
+			if len(got) == 0 {
+				return errors.New("admin sees no features")
+			}
+			if theirs, _, err := c.Features(ctx); err != nil || len(theirs) != 0 {
+				return fmt.Errorf("idm_admin: %+v %v", theirs, err)
+			}
+			for _, on := range []bool{!got[0].Enabled, got[0].Enabled} {
+				if err := admin.SetFeature(ctx, got[0].ID, on); err != nil {
+					return err
+				}
+				now, _, err := admin.Features(ctx)
+				i := slices.IndexFunc(now, func(f Feature) bool { return f.ID == got[0].ID })
+				if err != nil || i < 0 || now[i].Enabled != on {
+					return fmt.Errorf("set %v: %+v %v", on, now, err)
+				}
+			}
+			return nil
+		}},
 		{"clear validity", func() error {
 			if err := c.Patch(ctx, Person, alice, Attrs{"account_expire": {}}); err != nil {
 				return err

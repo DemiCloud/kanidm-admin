@@ -44,6 +44,8 @@ Ids in paths are name, SPN or uuid; prefer uuid. `/v1/service_account/{id}/_into
 | Recycle bin | `/v1/recycle_bin`, `.../{id}`, `.../{id}/_revive` (deleted entries kept up to a week); only `idm_recycle_bin_admins` sees any, for anyone else the list is empty, not a 403 (`admin` is in it, `idm_admin` is not) |
 | System | `/v1/domain`, `/v1/domain/_attr/{attr}`, `/v1/domain/_image`, `GET /v1/system`, `/v1/system/_attr/{attr}` (denied names, password badlist), `/v1/schema` |
 | Applications | `GET`/`POST /scim/v1/Application`, `GET`/`DELETE /scim/v1/Application/{id}`; changes go through `PATCH /v1/service_account/{id}` |
+| Message queue | `GET /scim/v1/Message`, `.../{id}`, `POST .../{id}/_sent`, `.../{id}/_resend` (1.12), `GET /scim/v1/Person/{id}/_message/_send_test` (returns the message id on 1.12, `null` before). `idm_message_admins`, so `idm_admin` |
+| Features | `GET /scim/v1/Feature`, `POST /scim/v1/Feature/{id}/_enable` with `true` or `false` (1.12; 404 "Route not found" before). `admin` only; others get an empty list; `enabled` is absent until first set |
 | Client certificates | `GET`/`POST /v1/person/{id}/_certificate` (`{"attrs":{"certificate":[pem]}}`; `GET` lists entries with `uuid` and `certificate`, which is fingerprint, newline, PEM). No delete route: `POST /v1/raw/delete` with a filter on `class=client_certificate` and `uuid`. `idm_admins` hold the access (all releases tested) |
 | RADIUS secret | `GET`/`POST`/`DELETE /v1/person/{id}/_radius` (no bodies; `GET` answers a string or `null`, `POST` generates and returns it) |
 | Sync | `GET`/`POST /v1/sync_account`, `.../{id}` (`GET`, `PATCH`), `.../_attr/{attr}`, `.../_sync_token` (`POST` a label, `DELETE`), `GET .../_finalise`, `GET .../_terminate` (FreeIPA/LDAP import) |

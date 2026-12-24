@@ -36,6 +36,8 @@ The screenshots show sample data.
 - **Applications** that use passwords of their own, such as for LDAP.
 - **Sync accounts**, domain settings, the password badlist and the denied names
   list.
+- **Server**: the message queue, a test message to a person, and feature
+  switches (KanIDM 1.12).
 - **Recycle bin**: restore deleted entries.
 - **Editing in place**, with search filters, selectable columns and undo.
 - **Several servers** in one configuration, switched from **File > Connect**.
