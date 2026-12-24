@@ -493,8 +493,11 @@ type manager struct {
 	extra   []button         // after Edit
 	note    string           // after the buttons
 
-	// info, if set, is loaded with the list and replaces note and extra.
-	info func(ctx context.Context, c *kanidm.Client) (string, []button, error)
+	// info, if set, is loaded with the list and replaces note.
+	info func(ctx context.Context, c *kanidm.Client) (string, error)
+
+	// more is what the menu of a row offers above Edit and Remove.
+	more func(key string) []ui.MenuItem
 
 	removeName string // what the menu calls remove; "" is Remove
 	none       string // what an empty list says; "" is None
@@ -511,10 +514,9 @@ func (m *manager) refresh() {
 	seq, load, info := m.seq, m.load, m.info // both may be replaced while this runs
 	var got []item
 	var note string
-	var extra []button
 	m.r.run(m.cluster, "Load", false, func(ctx context.Context, c *kanidm.Client) (err error) {
 		if got, err = load(ctx, c); err == nil && info != nil {
-			note, extra, err = info(ctx, c)
+			note, err = info(ctx, c)
 		}
 		return err
 	}, func() {
@@ -523,7 +525,7 @@ func (m *manager) refresh() {
 		}
 		m.items, m.loaded = got, true
 		if info != nil {
-			m.note, m.extra = note, extra
+			m.note = note
 		}
 		m.table.Refresh()
 	})
@@ -602,6 +604,9 @@ func (m *manager) menu(row int) []ui.MenuItem {
 	}
 	key := m.items[row].key
 	var items []ui.MenuItem
+	if m.more != nil {
+		items = m.more(key)
+	}
 	if m.edit != nil {
 		items = append(items, ui.MenuItem{Label: "Edit", Do: func() { m.edit(key) }})
 	}

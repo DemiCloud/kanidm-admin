@@ -522,7 +522,7 @@ func accessLabel(purpose string) string {
 // apiTokens lists the tokens of the account that now returns, as last loaded.
 func (r *Root) apiTokens(cluster string, now func() kanidm.Entry) *manager {
 	id := now().Get("uuid")
-	cols := []ui.Column{{Title: "Label", Width: 200}, {Title: "Access", Width: 100}, {Title: "Issued", Width: 150}, {Title: "Expires", Width: 150}}
+	cols := []ui.Column{{Title: "Type", Width: 100}, {Title: "Label", Width: 190}, {Title: "Access", Width: 100}, {Title: "Issued", Width: 150}, {Title: "Expires", Width: 150}}
 	return r.newManager(cluster, "Add API Token", cols,
 		func(ctx context.Context, c *kanidm.Client) ([]item, error) {
 			tokens, err := c.APITokens(ctx, id)
@@ -532,7 +532,7 @@ func (r *Root) apiTokens(cluster string, now func() kanidm.Entry) *manager {
 				if t.Expiry != nil {
 					expiry = unixTime(*t.Expiry)
 				}
-				out = append(out, item{t.TokenID, []string{t.Label, accessLabel(t.Purpose), unixTime(t.Issued), expiry}})
+				out = append(out, item{t.TokenID, []string{"API token", t.Label, accessLabel(t.Purpose), unixTime(t.Issued), expiry}})
 			}
 			return out, err
 		},

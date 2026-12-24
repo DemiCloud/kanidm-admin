@@ -25,6 +25,9 @@ func TestManagerMenu(t *testing.T) {
 		{"remove", manager{remove: do}, 0, []string{"Remove"}},
 		{"named", manager{remove: do, removeName: "Revoke"}, 0, []string{"Revoke"}},
 		{"edit", manager{edit: do, remove: do}, 0, []string{"Edit", "Remove"}},
+		{"more", manager{remove: do, more: func(string) []ui.MenuItem {
+			return []ui.MenuItem{{Label: "Generate New Password"}}
+		}}, 0, []string{"Generate New Password", "Remove"}},
 		{"read-only", manager{}, 0, nil},
 		{"empty space", manager{remove: do}, -1, nil},
 	} {
@@ -47,7 +50,7 @@ func TestCredentialsTabWithHiddenPassword(t *testing.T) {
 		kind, tab, row string
 	}{
 		{kanidm.Person, "Credentials", "laptop"},
-		{kanidm.ServiceAccount, "API tokens", "nightly"},
+		{kanidm.ServiceAccount, "Credentials", "nightly"},
 	} {
 		t.Run(tt.kind, func(t *testing.T) {
 			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -96,6 +99,9 @@ func TestCredentialsTabWithHiddenPassword(t *testing.T) {
 			}
 			wait(tt.row, func() bool { return s.Has(tt.row) })
 			wait("note", func() bool { return s.Has(passwordHidden) })
+			if tt.kind == kanidm.Person && !s.Has("Generate Reset Link") {
+				t.Errorf("no reset link button:\n%s", s.Dump())
+			}
 			if s.Has("Load failed") {
 				t.Errorf("reports a failure:\n%s", s.Dump())
 			}

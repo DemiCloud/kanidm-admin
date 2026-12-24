@@ -22,7 +22,7 @@ var passkeyAttrs = []struct{ attr, name string }{
 // app never sets one.
 func (r *Root) credentials(cluster string, e kanidm.Entry) *manager {
 	id, name := e.Get("uuid"), e.Get("name")
-	m := r.newManager(cluster, "", []ui.Column{{Title: "Credential", Width: 160}, {Title: "Details", Width: 420}},
+	m := r.newManager(cluster, "", []ui.Column{{Title: "Type", Width: 160}, {Title: "Details", Width: 420}},
 		func(ctx context.Context, c *kanidm.Client) ([]item, error) {
 			p, err := c.Password(ctx, kanidm.Person, id)
 			if err != nil && !errors.Is(err, kanidm.ErrCredentialHidden) {
@@ -64,13 +64,7 @@ func (r *Root) credentials(cluster string, e kanidm.Entry) *manager {
 			r.run(cluster, "Remove "+what, true, do, nil)
 		})
 	}
-	m.info = func(ctx context.Context, c *kanidm.Client) (string, []button, error) {
-		_, err := c.Password(ctx, kanidm.Person, id)
-		if errors.Is(err, kanidm.ErrCredentialHidden) {
-			return passwordHidden, nil, nil
-		}
-		return "", nil, err
-	}
+	m.info = passwordNote(kanidm.Person, id)
 	m.refresh()
 	return m
 }
@@ -104,28 +98,62 @@ func passwordItems(p *kanidm.Password) []item {
 	return out
 }
 
-// passwordInfo has the token list of a service account also say whether it has
-// a password, and offer to replace or remove it.
-func (r *Root) passwordInfo(m *manager, cluster string, e kanidm.Entry) {
-	id, name := e.Get("uuid"), e.Get("name")
-	generate := button{"Generate Password", func() { r.generatePassword(cluster, e) }}
-	remove := func() {
-		r.app.ConfirmDanger("Remove password", "Remove the password of "+name+" on "+cluster+"? Whatever uses it stops working.", "Remove", func() {
+// passwordNote has a list say when the password of an account is not to be seen.
+func passwordNote(kind, id string) func(context.Context, *kanidm.Client) (string, error) {
+	return func(ctx context.Context, c *kanidm.Client) (string, error) {
+		_, err := c.Password(ctx, kind, id)
+		if errors.Is(err, kanidm.ErrCredentialHidden) {
+			return passwordHidden, nil
+		}
+		return "", err
+	}
+}
+
+// passwordKey is the row of a password; token rows are keyed by token ID.
+const passwordKey = "password"
+
+// serviceCredentials lists the password and the API tokens of the service
+// account that now returns, as last loaded.
+func (r *Root) serviceCredentials(cluster string, now func() kanidm.Entry) *manager {
+	id := now().Get("uuid")
+	m := r.apiTokens(cluster, now)
+	tokens, destroy := m.load, m.remove
+	m.load = func(ctx context.Context, c *kanidm.Client) ([]item, error) {
+		p, err := c.Password(ctx, kanidm.ServiceAccount, id)
+		if err != nil && !errors.Is(err, kanidm.ErrCredentialHidden) {
+			return nil, err
+		}
+		var out []item
+		if p != nil {
+			detail := ""
+			if p.Kind == "GeneratedPassword" {
+				detail = "Generated"
+			}
+			out = append(out, item{passwordKey, []string{"Password", detail, "", "", ""}})
+		}
+		list, err := tokens(ctx, c)
+		return append(out, list...), err
+	}
+	m.info = passwordNote(kanidm.ServiceAccount, id)
+	generate := func() { r.generatePassword(cluster, now()) }
+	m.extra = []button{{"Generate Password", generate}}
+	m.more = func(key string) []ui.MenuItem {
+		if key != passwordKey {
+			return nil
+		}
+		return []ui.MenuItem{{Label: "Generate New Password", Do: generate}}
+	}
+	m.remove = func(key string) {
+		if key != passwordKey {
+			destroy(key)
+			return
+		}
+		r.app.ConfirmDanger("Remove password", "Remove the password of "+now().Get("name")+" on "+cluster+"? Whatever uses it stops working.", "Remove", func() {
 			r.run(cluster, "Remove password", true, func(ctx context.Context, c *kanidm.Client) error {
 				return c.RemovePassword(ctx, kanidm.ServiceAccount, id)
 			}, nil)
 		})
 	}
-	m.extra = []button{generate, {"Remove Password", nil}}
-	m.info = func(ctx context.Context, c *kanidm.Client) (string, []button, error) {
-		p, err := c.Password(ctx, kanidm.ServiceAccount, id)
-		switch {
-		case errors.Is(err, kanidm.ErrCredentialHidden):
-			return passwordHidden, []button{generate, {"Remove Password", nil}}, nil
-		case p == nil:
-			return "No password", []button{generate, {"Remove Password", nil}}, err
-		}
-		return "Password set", []button{generate, {"Remove Password", remove}}, err
-	}
 	m.refresh()
+	return m
 }

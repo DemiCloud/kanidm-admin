@@ -16,7 +16,7 @@ import (
 const (
 	tabDetails = iota
 	tabGroups
-	tabCredentials // API tokens for a service account
+	tabCredentials
 	tabSSHKeys
 )
 
@@ -89,12 +89,8 @@ func (r *Root) newAccountDialog(cluster string, e kanidm.Entry, all []kanidm.Ent
 	d.details = &formView{inputs: []*input{d.name, d.display, d.mail, d.other, d.from, d.expires, d.posix}}
 	d.unix = &formView{inputs: []*input{d.gid, d.shell}}
 
-	credentials := "Credentials"
-	if !d.person() {
-		credentials = "API tokens"
-	}
 	d.tabs = ui.Tabs{
-		Titles:   []string{"Details", "Groups", credentials, "SSH keys", "All attributes"},
+		Titles:   []string{"Details", "Groups", "Credentials", "SSH keys", "All attributes"},
 		Pages:    []ui.View{padded{d.details}, nil, nil, nil, padded{r.attrTable(func() [][2]string { return d.attrs })}},
 		OnChange: func(int) { d.show() },
 	}
@@ -161,9 +157,7 @@ func (d *accountDialog) show() {
 				m.extra = d.credentialButtons()
 				return m
 			}
-			m := d.r.apiTokens(d.cluster, now)
-			d.r.passwordInfo(m, d.cluster, d.entry)
-			return m
+			return d.r.serviceCredentials(d.cluster, now)
 		})
 	case tabSSHKeys:
 		list(&d.keys, func() *manager { return d.r.sshKeys(d.cluster, now) })
