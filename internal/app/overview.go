@@ -309,7 +309,7 @@ func (o *overview) certificate(cl config.Cluster, now time.Time) []fact {
 // tiles are the directory counts; clicking one opens the tab that lists them.
 func (o *overview) tiles() []ui.StatTile {
 	r := o.r
-	tab := map[string]int{"Users": 1, "Service accounts": 1, "Groups": 2, "OAuth2 clients": 3, "Recycle bin": 5}
+	tab := map[string]int{"Users": 1, "Service accounts": 1, "Groups": 2, "OAuth2 clients": 3, "Recycle bin": len(r.tabs.Titles) - 1}
 	out := make([]ui.StatTile, len(counted))
 	for i, c := range counted {
 		label := c.label

@@ -33,6 +33,7 @@ The screenshots show sample data.
 - **Groups**: list or tree view, members, POSIX settings and account policy.
 - **OAuth2 clients**: confidential and public clients, redirect URLs, scope and
   claim maps, images and client secrets.
+- **Applications** that use passwords of their own, such as for LDAP.
 - **Sync accounts**, domain settings, the password badlist and the denied names
   list.
 - **Recycle bin**: restore deleted entries.

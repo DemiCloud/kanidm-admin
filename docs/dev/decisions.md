@@ -48,7 +48,7 @@ Edit > Undo (Ctrl+Z) reverses writes made in this run; the list is not saved, so
 The app should do everything an administrator can do with the `kanidm` CLI or the API, except what is decided out:
 
 - Setting credentials for people. An administrator sees and removes them, or sends a reset link.
-- Things only a user can do for their own account.
+- Things only a user can do for their own account, application passwords among them.
 - Turning a service account into a person (deprecated upstream).
 
 Not possible over the API, so not offered: showing a person's sessions to anyone else, custom access controls, writing `denied_name` from 1.10, and reading back the WebAuthn attestation CA list.

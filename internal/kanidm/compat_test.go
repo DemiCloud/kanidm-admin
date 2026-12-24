@@ -589,6 +589,58 @@ func TestCompat(t *testing.T) {
 			}
 			return nil
 		}},
+		{"applications", func() error {
+			if err := c.NewApplication(ctx, "mailapp", "Mail", "team"); err != nil {
+				return err
+			}
+			id, err := find(c.Applications, "name", "mailapp")
+			if err != nil {
+				return err
+			}
+			// Changed and undone the way of a service account, by uuid and SPN.
+			groups, err := c.Attr(ctx, ServiceAccount, id, LinkedGroup)
+			if err != nil || len(groups) != 1 {
+				return fmt.Errorf("linked group %q: %w", groups, err)
+			}
+			if err := c.Create(ctx, Group, Attrs{"name": {"mailers"}}); err != nil {
+				return err
+			}
+			mailers, err := find(c.Groups, "name", "mailers")
+			if err != nil {
+				return err
+			}
+			spn, err := c.Attr(ctx, Group, mailers, "spn")
+			if err != nil || len(spn) != 1 {
+				return fmt.Errorf("spn %q: %w", spn, err)
+			}
+			if err := c.Patch(ctx, ServiceAccount, id, Attrs{"name": {"postapp"}, "displayname": {"Post"}, LinkedGroup: {spn[0]}}); err != nil {
+				return err
+			}
+			if err := errors.Join(holds(c.Applications, "postapp", "displayname", "Post"),
+				holds(c.Applications, "postapp", LinkedGroup, spn[0])); err != nil {
+				return err
+			}
+			if err := c.SetAttr(ctx, ServiceAccount, id, LinkedGroup, groups...); err != nil {
+				return fmt.Errorf("restore group: %w", err)
+			}
+			if all, err := admin.Applications(ctx); err != nil || len(all) != 0 {
+				return fmt.Errorf("admin lists %d: %w", len(all), err)
+			}
+			if err := c.Delete(ctx, ServiceAccount, id); err != nil {
+				return err
+			}
+			if err := admin.Revive(ctx, id); err != nil {
+				return fmt.Errorf("revive: %w", err)
+			}
+			team, err := c.Attr(ctx, Group, team, "spn")
+			if err != nil {
+				return err
+			}
+			if err := holds(c.Applications, "postapp", LinkedGroup, team...); err != nil {
+				return fmt.Errorf("after revive: %w", err)
+			}
+			return c.Delete(ctx, ServiceAccount, id)
+		}},
 		// Last: revoking a domain key can end the sessions used above.
 		{"domain settings", func() error {
 			if _, visible, err := c.Domain(ctx); err != nil && !is404(err) || visible {
