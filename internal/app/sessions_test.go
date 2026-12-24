@@ -26,7 +26,7 @@ func TestSessions(t *testing.T) {
 		id        string
 		own       bool
 	}{
-		{"another", "Read/write", "other", false},
+		{"another", "Read/Write", "other", false},
 		{"own", "This session", "mine", true},
 	}
 	for _, tt := range tests {
@@ -92,7 +92,7 @@ func TestSessions(t *testing.T) {
 				t.Fatal(err)
 			}
 			has("This session")
-			if dump := s.Dump(); strings.Index(dump, `"Read/write"`) > strings.Index(dump, `"Read-only"`) {
+			if dump := s.Dump(); strings.Index(dump, `"Read/Write"`) > strings.Index(dump, `"Read"`) {
 				t.Errorf("not newest first:\n%s", dump)
 			}
 			if path := os.Getenv("SIM_PNG"); path != "" {

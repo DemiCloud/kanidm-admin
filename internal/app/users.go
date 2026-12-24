@@ -526,9 +526,9 @@ func unixTime(s int64) string { return time.Unix(s, 0).Format("2006-01-02 15:04"
 func accessLabel(purpose string) string {
 	switch purpose {
 	case "", "readonly", "privilegecapable":
-		return "Read-only"
+		return "Read"
 	case "readwrite":
-		return "Read/write"
+		return "Read/Write"
 	}
 	return purpose
 }
@@ -542,7 +542,7 @@ func (r *Root) apiTokens(cluster string, now func() kanidm.Entry) *manager {
 			tokens, err := c.APITokens(ctx, id)
 			var out []item
 			for _, t := range tokens {
-				expiry := "never"
+				expiry := "Never"
 				if t.Expiry != nil {
 					expiry = unixTime(*t.Expiry)
 				}
@@ -611,10 +611,10 @@ func (r *Root) sessions(cluster string, now func() kanidm.Entry) *manager {
 			own, _ := kanidm.ParseSession(c.Token())
 			var out []item
 			for _, s := range list {
-				expiry, current := "never", ""
+				expiry, current := "Never", ""
 				switch {
 				case s.State.Revoked:
-					expiry = "revoked"
+					expiry = "Revoked"
 				case s.State.Expiry != 0:
 					expiry = unixTime(s.State.Expiry)
 				}
