@@ -258,4 +258,34 @@ func TestCompatSignIn(t *testing.T) {
 	if _, err := kept.Self(ctx); err != nil {
 		t.Errorf("other session: %v", err)
 	}
+
+	// A service account's sessions are for its administrators to see and end.
+	const service = "backupjob"
+	if err := admin.Create(ctx, kanidm.ServiceAccount, kanidm.Attrs{"name": {service}, "displayname": {"Backup"}, "entry_managed_by": {"idm_admins"}}); err != nil {
+		t.Fatal(err)
+	}
+	password, err := admin.GeneratePassword(ctx, service)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, err = authenticate(ctx, anon, service, password, "", false, nil, webauthn.Prompts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := kanidm.ParseSession(tok)
+	var list []kanidm.AuthSession
+	for end := time.Now().Add(5 * time.Second); len(list) == 0 && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		if list, err = admin.AuthSessions(ctx, service); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(list) != 1 || list[0].SessionID != s.ID {
+		t.Fatalf("service account sessions: %+v, want %s", list, s.ID)
+	}
+	if err := admin.DeleteAuthSession(ctx, service, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := anon.WithToken(tok).Self(ctx); !kanidm.Rejected(err) {
+		t.Errorf("revoked service account session: %v, want rejected", err)
+	}
 }

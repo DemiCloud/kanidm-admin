@@ -20,7 +20,7 @@ const (
 	tabSSHKeys
 )
 
-const sessionsTitle = "Sessions" // persons only
+const sessionsTitle = "Sessions"
 
 // accountDialog shows one person or service account in tabs, and edits it.
 type accountDialog struct {
@@ -98,11 +98,13 @@ func (r *Root) newAccountDialog(cluster string, e kanidm.Entry, all []kanidm.Ent
 		Pages:    []ui.View{padded{d.details}, nil, nil, nil, padded{r.attrTable(func() [][2]string { return d.attrs })}},
 		OnChange: func(int) { d.show() },
 	}
+	added := []string{sessionsTitle}
 	if d.person() {
-		at := len(d.tabs.Titles) - 1 // before All attributes
-		d.tabs.Titles = slices.Insert(d.tabs.Titles, at, radiusTitle, sessionsTitle)
-		d.tabs.Pages = slices.Insert(d.tabs.Pages, at, ui.View(nil), nil)
+		added = []string{radiusTitle, sessionsTitle}
 	}
+	at := len(d.tabs.Titles) - 1 // before All attributes
+	d.tabs.Titles = slices.Insert(d.tabs.Titles, at, added...)
+	d.tabs.Pages = slices.Insert(d.tabs.Pages, at, make([]ui.View, len(added))...)
 	d.d = &ui.Dialog{Title: d.title(), Body: d, BodySize: ui.Size{W: personWidth, H: 420}}
 	d.unixButtons()
 	posixTab(&d.tabs, d.posix.sw.On, padded{d.unix})

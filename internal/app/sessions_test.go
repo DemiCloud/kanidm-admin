@@ -125,14 +125,17 @@ func TestSessions(t *testing.T) {
 	}
 }
 
-// A service account has no sessions to show.
-func TestNoSessionsForServiceAccounts(t *testing.T) {
+// A service account has sessions too, from signing in with its password.
+func TestSessionsTabForServiceAccounts(t *testing.T) {
 	root := New(nil, &config.Config{})
 	s := ui.NewSim(ui.Config{Root: formRoot{&formView{}}}, 1000, 700)
 	root.app, root.users = s.App(), &listPage{}
 	root.newAccountDialog("test", kanidm.Entry{Attrs: kanidm.Attrs{kindAttr: {kanidm.ServiceAccount}, "uuid": {"u2"}, "name": {"backup"}}}, nil)
 	s.Frame()
-	if _, ok := s.FindNode(ui.RoleTab, sessionsTitle); ok {
-		t.Error("has a Sessions tab")
+	if _, ok := s.FindNode(ui.RoleTab, sessionsTitle); !ok {
+		t.Error("no Sessions tab")
+	}
+	if _, ok := s.FindNode(ui.RoleTab, radiusTitle); ok {
+		t.Error("has a RADIUS tab")
 	}
 }
