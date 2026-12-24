@@ -49,7 +49,8 @@ Ids in paths are name, SPN or uuid; prefer uuid. `/v1/service_account/{id}/_into
 | Client certificates | `GET`/`POST /v1/person/{id}/_certificate` (`{"attrs":{"certificate":[pem]}}`; `GET` lists entries with `uuid` and `certificate`, which is fingerprint, newline, PEM). No delete route: `POST /v1/raw/delete` with a filter on `class=client_certificate` and `uuid`. `idm_admins` hold the access (all releases tested) |
 | RADIUS secret | `GET`/`POST`/`DELETE /v1/person/{id}/_radius` (no bodies; `GET` answers a string or `null`, `POST` generates and returns it) |
 | Sync | `GET`/`POST /v1/sync_account`, `.../{id}` (`GET`, `PATCH`), `.../_attr/{attr}`, `.../_sync_token` (`POST` a label, `DELETE`), `GET .../_finalise`, `GET .../_terminate` (FreeIPA/LDAP import) |
-| Raw | `/v1/raw/{create,search,modify,delete}` (generic entries; avoid) |
+| Raw | `POST /v1/raw/{search,create,modify,delete}` (generic entries, `{"filter":…}`, `{"entries":[{"attrs":…}]}`, `"modlist":{"mods":[{"present":[attr,value]}]}`). `idm_admin` can write groups; `admin` cannot. Typed routes are preferred for everything else |
+| API description | `GET /docs/v1/openapi.json` (OpenAPI, about 130 KB, served to anyone; 1.8.6–1.12.4) |
 
 ## Other facts
 

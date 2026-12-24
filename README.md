@@ -38,6 +38,9 @@ The screenshots show sample data.
   list.
 - **Server**: the message queue, a test message to a person, and feature
   switches (KanIDM 1.12).
+- **Raw entries**: search, create, modify and delete any entry as JSON.
+- **Export** of the membership graph (Mermaid or Graphviz) and of the server's
+  API description.
 - **Recycle bin**: restore deleted entries.
 - **Editing in place**, with search filters, selectable columns and undo.
 - **Several servers** in one configuration, switched from **File > Connect**.

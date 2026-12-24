@@ -179,6 +179,9 @@ func (r *Root) systemMenu() []ui.MenuItem {
 		{Label: "Denied na&mes…", Disabled: client == nil, Do: func() { r.deniedNames(cluster) }},
 		{Label: "Message &queue…", Disabled: client == nil, Do: func() { r.messageQueue(cluster) }},
 		{Label: "Server featu&res…", Disabled: client == nil, Do: func() { r.serverFeatures(cluster) }},
+		{Label: "Ra&w entries…", Disabled: client == nil, Do: func() { r.rawEntries(cluster) }},
+		{Label: "Export &graph…", Disabled: client == nil, Do: func() { r.saveGraph(cluster) }},
+		{Label: "Save API descr&iption…", Disabled: client == nil, Do: func() { r.saveAPIDescription(cluster) }},
 	}
 }
 

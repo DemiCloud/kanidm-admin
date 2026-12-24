@@ -51,4 +51,8 @@ The app should do everything an administrator can do with the `kanidm` CLI or th
 - Things only a user can do for their own account, application passwords among them.
 - Turning a service account into a person (deprecated upstream).
 
-Not possible over the API, so not offered: showing a person's sessions to anyone else, custom access controls, writing `denied_name` from 1.10, and reading back the WebAuthn attestation CA list.
+Not possible over the API, so not offered: showing a person's sessions to anyone else, custom access controls, writing `denied_name` from 1.10, reading back the WebAuthn attestation CA list, and browsing the schema.
+
+The schema (`/v1/schema`, `/scim/v1/Class` and `Attribute`, raw search) comes back
+empty for everyone from 1.11; up to 1.10 only `admin` sees it, and raw search
+covers that. So there is no schema browser.

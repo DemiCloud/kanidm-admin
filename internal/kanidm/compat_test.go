@@ -13,6 +13,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -748,6 +749,32 @@ func TestCompat(t *testing.T) {
 			return c.Delete(ctx, ServiceAccount, id)
 		}},
 		// Last: revoking a domain key can end the sessions used above.
+		{"raw entries", func() error {
+			filter := `{"eq":["name","rawgroup"]}`
+			for _, s := range []struct{ op, body, want string }{
+				{RawCreate, `{"entries":[{"attrs":{"class":["group"],"name":["rawgroup"]}}]}`, ""},
+				{RawModify, `{"filter":` + filter + `,"modlist":{"mods":[{"present":["description","raw"]}]}}`, ""},
+				{RawSearch, `{"filter":` + filter + `}`, `"description":["raw"]`},
+				{RawDelete, `{"filter":` + filter + `}`, ""},
+				{RawSearch, `{"filter":` + filter + `}`, `"entries":[]`},
+			} {
+				out, err := c.Raw(ctx, s.op, json.RawMessage(s.body))
+				if err != nil {
+					return fmt.Errorf("%s: %w", s.op, err)
+				}
+				if !strings.Contains(string(out), s.want) {
+					return fmt.Errorf("%s: %s, want %s", s.op, out, s.want)
+				}
+			}
+			return nil
+		}},
+		{"API description", func() error {
+			out, err := c.APIDescription(ctx)
+			if err == nil && !strings.Contains(string(out), `"openapi"`) {
+				err = fmt.Errorf("not OpenAPI: %.200s", out)
+			}
+			return err
+		}},
 		{"domain settings", func() error {
 			if _, visible, err := c.Domain(ctx); err != nil && !is404(err) || visible {
 				return fmt.Errorf("idm_admin: visible %v: %w", visible, err)
