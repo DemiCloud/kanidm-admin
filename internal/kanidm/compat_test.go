@@ -11,8 +11,10 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -262,6 +264,22 @@ func TestCompat(t *testing.T) {
 				return err
 			}
 			return holds(c.Groups, "team", "member", "idm_admin@localhost")
+		}},
+		{"attestation CA list", func() error {
+			list, err := testCAList()
+			if err != nil {
+				return err
+			}
+			if err := c.AddAttr(ctx, Group, team, "class", "account_policy"); err != nil {
+				return err
+			}
+			if err := c.SetAttr(ctx, Group, team, "webauthn_attestation_ca_list", list); err != nil {
+				return fmt.Errorf("set: %w", err)
+			}
+			if err := c.SetAttr(ctx, Group, team, "webauthn_attestation_ca_list"); err != nil {
+				return fmt.Errorf("clear: %w", err)
+			}
+			return nil
 		}},
 		{"account policy", func() error {
 			if err := c.AddAttr(ctx, Group, team, "class", "account_policy"); err != nil {
@@ -851,4 +869,21 @@ func TestCompat(t *testing.T) {
 func is404(err error) bool {
 	var e *Error
 	return errors.As(err, &e) && e.Status == 404
+}
+
+// testCAList is a list of one made-up maker of security keys.
+func testCAList() (string, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return "", err
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Example key CA", Organization: []string{"Example"}},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		return "", err
+	}
+	sum, enc := sha256.Sum256(der), base64.RawURLEncoding
+	return fmt.Sprintf(`{"cas":{%q:{"ca":%q,"aaguids":{"00000000-0000-0000-0000-000000000001":{"en":"Example","localised":{}}},"blanket_allow":false}}}`,
+		enc.EncodeToString(sum[:]), enc.EncodeToString(der)), nil
 }

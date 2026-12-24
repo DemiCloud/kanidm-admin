@@ -125,6 +125,9 @@ func (g *groupDialog) show() {
 		save = g.saveDetails
 	case "Policy":
 		save = g.savePolicy
+		g.d.Right = append(g.d.Right,
+			ui.DialogButton{Label: "Set CA list…", Keep: true, Do: func() { g.r.chooseCAList(g.cluster, g.entry) }},
+			ui.DialogButton{Label: "Clear CA list", Keep: true, Do: func() { g.r.clearCAList(g.cluster, g.entry) }})
 	default:
 		return
 	}
