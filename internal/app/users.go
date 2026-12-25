@@ -357,10 +357,7 @@ func (r *Root) addToGroup(cluster string, e kanidm.Entry) {
 		slices.Sort(names)
 		groups := &ui.MultiCombo{Items: names, Placeholder: "type to filter"}
 		r.form("Add "+e.Get("name")+" to groups", "Add", func() string {
-			var chosen []string
-			for _, i := range groups.Chosen() {
-				chosen = append(chosen, names[i])
-			}
+			chosen := groups.Values()
 			if len(chosen) == 0 {
 				return "Choose a group."
 			}

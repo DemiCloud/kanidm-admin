@@ -70,7 +70,7 @@ func (v *rawView) Draw(c *ui.Canvas, r ui.Rect) {
 	gap := c.Rows(8, 0)
 	// Before the text areas: a frame drops a focus it has not seen drawn.
 	if !v.focused {
-		c.Focus(v.request)
+		c.App().Focus(v.request)
 		v.focused = true
 	}
 	c.Label("Operation")
@@ -84,10 +84,10 @@ func (v *rawView) Draw(c *ui.Canvas, r ui.Rect) {
 		c.Label(s)
 	}
 	heading("Request")
-	c.TextArea(v.request, ui.Rect{X: r.X, Y: top, W: r.W, H: h}, true)
+	v.request.Draw(c, ui.Rect{X: r.X, Y: top, W: r.W, H: h})
 	top += h + gap
 	heading("Answer")
-	c.TextArea(v.response, ui.Rect{X: r.X, Y: top, W: r.W, H: r.Y + r.H - top}, true)
+	v.response.Draw(c, ui.Rect{X: r.X, Y: top, W: r.W, H: r.Y + r.H - top})
 }
 
 // Event implements ui.View.

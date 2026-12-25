@@ -42,7 +42,7 @@ func (r *Root) page() *listPage { return r.pages[r.tabs.Selected] }
 
 // HitTest is the window's ui.Config.HitTest: the menu row doubles as the title
 // bar.
-func (r *Root) HitTest(x, y int32) int { return r.title.HitTest(x, y) }
+func (r *Root) HitTest(x, y int32) ui.HitRegion { return r.title.HitTest(x, y) }
 
 // Draw implements ui.View.
 func (r *Root) Draw(c *ui.Canvas, rect ui.Rect) {

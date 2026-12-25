@@ -77,7 +77,7 @@ func newListPage(r *Root, columns []column) *listPage {
 	p := &listPage{r: r}
 	cols := make([]ui.Column, len(columns))
 	for i, c := range columns {
-		cols[i] = ui.Column{Title: c.title, Width: c.width, Hidden: c.hidden}
+		cols[i] = ui.Column{Title: c.title, Width: float64(c.width), Hidden: c.hidden}
 	}
 	p.table = ui.Table{
 		Columns: cols,
@@ -111,7 +111,7 @@ func newListPage(r *Root, columns []column) *listPage {
 		return choices(columns[col].edit)
 	}
 	p.table.SortBy(0, false)
-	p.search = ui.Field{Placeholder: "Search", OnChange: func() { p.table.SetFilter(p.search.Text) }}
+	p.search = ui.Field{Placeholder: "Search", OnChange: func(text string) { p.table.SetFilter(text) }}
 	return p
 }
 
@@ -281,9 +281,9 @@ func (p *listPage) Draw(c *ui.Canvas, body ui.Rect) {
 	fw := c.Cols(220, 20)
 	if p.find {
 		p.find = false
-		c.Focus(&p.search)
+		c.App().Focus(&p.search)
 	}
-	c.Field(&p.search, body.X+pad, y, fw)
+	p.search.Draw(c, body.X+pad, y, fw)
 	c.Text(p.summary(), body.X+pad+fw+pad, y+c.Rows(8, 0), 14, false, c.Theme().Text)
 
 	top := y + c.RowHeight() + c.Rows(8, 0)

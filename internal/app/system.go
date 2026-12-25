@@ -41,7 +41,7 @@ func (l *systemList) Draw(c *ui.Canvas, r ui.Rect) {
 	y := r.Y
 	fw := min(c.Cols(220, 20), r.W)
 	c.Label("Search")
-	c.Field(&l.search, r.X, y, fw)
+	l.search.Draw(c, r.X, y, fw)
 	if l.m.loaded {
 		n := strconv.Itoa(len(l.m.items))
 		if l.search.Text != "" {
@@ -105,8 +105,8 @@ func (r *Root) newSystemList(cluster, attr, column string) *systemList {
 			}
 			return out, nil
 		}, nil, nil)
-	l.search = ui.Field{Placeholder: "Search", OnChange: func() {
-		l.m.table.SetFilter(l.search.Text)
+	l.search = ui.Field{Placeholder: "Search", OnChange: func(text string) {
+		l.m.table.SetFilter(text)
 		l.m.table.Select() // Remove must not act on a row the search hid
 	}}
 	return l
@@ -131,11 +131,11 @@ func (v *linesView) Draw(c *ui.Canvas, r ui.Rect) {
 	y := r.Y + lineHeight(c) + c.Rows(6, 0)
 	// Before TextArea: a frame drops a focus it has not seen drawn.
 	if !v.focused {
-		c.Focus(v.area)
+		c.App().Focus(v.area)
 		v.focused = true
 	}
 	c.Label(v.note)
-	c.TextArea(v.area, ui.Rect{X: r.X, Y: y, W: r.W, H: r.Y + r.H - y}, true)
+	v.area.Draw(c, ui.Rect{X: r.X, Y: y, W: r.W, H: r.Y + r.H - y})
 }
 
 // Event implements ui.View.

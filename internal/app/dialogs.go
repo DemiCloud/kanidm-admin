@@ -150,7 +150,7 @@ func choice(label, value string, options []string) *input {
 // suggest is a text field that offers options and filters them while typing;
 // any other text is accepted.
 func suggest(label, value, hint string, options []string) *input {
-	pick := &ui.Combo{Items: options, Selected: -1, Editable: true, Placeholder: hint}
+	pick := &ui.Combo{Items: options, Selected: -1, Mode: ui.ComboEdit, Placeholder: hint}
 	pick.SetText(value)
 	return &input{label: label, pick: pick}
 }
@@ -162,7 +162,7 @@ func pick(label, value, hint string, options []string) *input {
 	if value != "" && !slices.Contains(items, value) {
 		items = append(items, value)
 	}
-	return &input{label: label, pick: &ui.Combo{Items: items, Selected: slices.Index(items, value), Filter: true, Placeholder: hint}}
+	return &input{label: label, pick: &ui.Combo{Items: items, Selected: slices.Index(items, value), Mode: ui.ComboFilter, Placeholder: hint}}
 }
 
 func (in *input) val() string {
@@ -175,7 +175,7 @@ func (in *input) val() string {
 		}
 		return in.date.Value.Format(time.DateOnly)
 	}
-	if in.pick != nil && in.pick.Editable {
+	if in.pick != nil && in.pick.Mode == ui.ComboEdit {
 		return strings.TrimSpace(in.pick.Text())
 	}
 	if in.pick == nil {
@@ -194,7 +194,7 @@ func (in *input) set(v string) {
 		in.orig, in.sw.On, in.date.Value = v, v != "", dayOf(v)
 	case in.pick == nil:
 		in.field.Set(v)
-	case in.pick.Editable:
+	case in.pick.Mode == ui.ComboEdit:
 		in.pick.SetText(v)
 	default:
 		if v == "" {
@@ -262,7 +262,7 @@ func (f *formView) Draw(c *ui.Canvas, r ui.Rect) {
 			c.Label(in.label)
 			// Before Draw, as for a field.
 			if i == f.first && !f.focused {
-				c.Focus(in.multi)
+				c.App().Focus(in.multi)
 				f.focused = true
 			}
 			// More chips than one row holds push the rest down.
@@ -271,7 +271,7 @@ func (f *formView) Draw(c *ui.Canvas, r ui.Rect) {
 			c.Label(in.label)
 			// Before Draw, as for a field.
 			if i == f.first && !f.focused {
-				c.Focus(in.pick)
+				c.App().Focus(in.pick)
 				f.focused = true
 			}
 			in.pick.Draw(c, r.X+lw, y, r.W-lw)
@@ -279,7 +279,7 @@ func (f *formView) Draw(c *ui.Canvas, r ui.Rect) {
 			c.Label(in.label)
 			// Before Field: a frame drops a focus it has not seen drawn.
 			if i == f.first && !f.focused {
-				c.Focus(&in.field)
+				c.App().Focus(&in.field)
 				f.focused = true
 			}
 			w := r.W - lw
@@ -289,7 +289,7 @@ func (f *formView) Draw(c *ui.Canvas, r ui.Rect) {
 				w -= bw + c.Cols(8, 1)
 				c.Button("Browse...", r.X+r.W-bw, y, 0, in.browse)
 			}
-			c.Field(&in.field, r.X+lw, y, w)
+			in.field.Draw(c, r.X+lw, y, w)
 		}
 		c.Tooltip(ui.Rect{X: r.X, Y: y, W: r.W, H: c.RowHeight()}, in.tip)
 		y += c.RowHeight() + c.Rows(6, 0)
@@ -421,7 +421,7 @@ func (v *revealView) Draw(c *ui.Canvas, r ui.Rect) {
 		}
 		y += c.Rows(10, 0)
 	}
-	c.Field(&v.field, r.X, y, r.W)
+	v.field.Draw(c, r.X, y, r.W)
 	if v.qr == nil || v.qr.Err() != nil {
 		return
 	}
@@ -525,7 +525,7 @@ func (m *manager) refresh() {
 // onEdit offers an Edit button, and opens a row on double click or Enter.
 func (m *manager) onEdit(edit func(key string)) {
 	m.edit = edit
-	m.table.OnOpen = func(row int) {
+	m.table.OnActivate = func(row int) {
 		if row >= 0 && row < len(m.items) {
 			edit(m.items[row].key)
 		}
