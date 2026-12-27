@@ -74,11 +74,11 @@ func (r *Root) openClient(cluster string, e kanidm.Entry) {
 		d.settings = append(d.settings, toggle(s.label, s.on(e)).help(s.tip))
 	}
 	d.details = &formView{inputs: append(inputs, d.settings...)}
+	d.details.buttons = []button{{"Preview token", func() { r.previewToken(cluster, d.entry) }}}
 	if !isPublic(e) {
-		d.details.buttons = []button{
-			{"Show secret", func() { r.showSecret(cluster, d.entry) }},
-			{"Reset secret", func() { r.resetSecret(cluster, d.entry) }},
-		}
+		d.details.buttons = append(d.details.buttons,
+			button{"Show secret", func() { r.showSecret(cluster, d.entry) }},
+			button{"Reset secret", func() { r.resetSecret(cluster, d.entry) }})
 	}
 	d.imageForm()
 
