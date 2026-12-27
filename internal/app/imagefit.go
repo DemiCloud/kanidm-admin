@@ -31,11 +31,15 @@ func uploaded(size string) string {
 
 // fitImage returns an image the server takes: as given if it is within the
 // limits, else scaled down, as JPEG if it was one and as PNG otherwise. size
-// is the new one, empty if nothing changed. What cannot be decoded (SVG) is
-// returned as given, for the server to judge.
+// is the new one, empty if nothing changed. SVG and animated GIF are never
+// resized, and the error says why. What else cannot be decoded is returned as
+// given, for the server to judge.
 func fitImage(name string, data []byte) (file string, out []byte, size string, err error) {
 	if len(data) > maxSource {
 		return "", nil, "", fmt.Errorf("the image is over %d MiB", maxSource>>20)
+	}
+	if strings.EqualFold(filepath.Ext(name), ".svg") && len(data) > kanidm.MaxImage {
+		return "", nil, "", fmt.Errorf("the SVG is over %d KiB, and SVG images cannot be resized", kanidm.MaxImage>>10)
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || (len(data) <= kanidm.MaxImage && cfg.Width <= maxImageSide && cfg.Height <= maxImageSide) {
@@ -46,7 +50,8 @@ func fitImage(name string, data []byte) (file string, out []byte, size string, e
 	}
 	if format == "gif" {
 		if g, err := gif.DecodeAll(bytes.NewReader(data)); err == nil && len(g.Image) > 1 {
-			return "", nil, "", errors.New("an animated GIF over the limits cannot be resized")
+			return "", nil, "", fmt.Errorf("the animated GIF is over %d KiB or %d x %d, and resizing would lose the animation",
+				kanidm.MaxImage>>10, maxImageSide, maxImageSide)
 		}
 	}
 	src, _, err := image.Decode(bytes.NewReader(data))

@@ -52,6 +52,7 @@ func TestFitImage(t *testing.T) {
 		{name: "wide", from: "a.png", data: encode("png", image.NewGray(image.Rect(0, 0, 2000, 500))), file: "a.png", resized: true},
 		{name: "heavy png", from: "a.webp", data: encode("png", noise(600, 600)), file: "a.png", resized: true},
 		{name: "jpeg", from: "a.jpeg", data: encode("jpeg", image.NewGray(image.Rect(0, 0, 1500, 1500))), file: "a.jpg", resized: true},
+		{name: "heavy svg", from: "a.SVG", data: make([]byte, kanidm.MaxImage+1), fails: true},
 		{name: "animated", from: "a.gif", data: moving.Bytes(), fails: true},
 		{name: "huge file", from: "a.png", data: make([]byte, maxSource+1), fails: true},
 	}
