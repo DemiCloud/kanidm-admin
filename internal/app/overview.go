@@ -180,7 +180,7 @@ func (o *overview) sections(now time.Time) []section {
 	who, write, ver, client := r.who, r.write, r.ver, r.client
 	r.mu.Unlock()
 
-	server := section{"Server", glyphServer, []fact{{label: "Cluster", value: active}, {label: "Status", value: st.String(), colour: st.dot()}}}
+	server := section{"Cluster", glyphServer, []fact{{label: "Name", value: active}, {label: "Status", value: st.String(), colour: st.dot()}}}
 	if msg != "" {
 		server.facts = append(server.facts, fact{label: "Error", value: msg})
 	}
