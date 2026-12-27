@@ -119,7 +119,7 @@ for version in "$@"; do
 	echo "== kanidm/server:$version"
 	fetch "$version"
 	start || { status=1; stop; continue; }
-	KANIDM_COMPAT_URL=https://localhost:$port KANIDM_COMPAT_CA=$run/ca.pem KANIDM_COMPAT_PASSWORD_FILE=$run/password KANIDM_COMPAT_ADMIN_PASSWORD_FILE=$run/admin-password \
+	KANIDM_COMPAT_VERSION=$version KANIDM_COMPAT_URL=https://localhost:$port KANIDM_COMPAT_CA=$run/ca.pem KANIDM_COMPAT_PASSWORD_FILE=$run/password KANIDM_COMPAT_ADMIN_PASSWORD_FILE=$run/admin-password \
 		go test -count=1 -p 1 -tags compat -run '^TestCompat' -v ./internal/kanidm ./internal/app || status=1
 	stop
 done

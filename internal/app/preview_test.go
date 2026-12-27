@@ -34,6 +34,11 @@ func TestPreviewClaims(t *testing.T) {
 	groups := []kanidm.Entry{entry("name", "staff", "spn", "staff@idm.example.com", "uuid", "g1")}
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
+	// What a sign-in adds, as stand-ins.
+	const times = `"exp":1700000900,"iat":1700000000,`
+	const ids = `"jti":"00000000-0000-0000-0000-000000000000",`
+	const added = `"name":"Alice","nbf":1700000000,"nonce":"nonce",`
+
 	tests := []struct {
 		name   string
 		person []string
@@ -42,15 +47,15 @@ func TestPreviewClaims(t *testing.T) {
 		refuse string // or part of why there are none
 	}{
 		{name: "email and claim maps", person: alice, scopes: []string{"openid", "email"},
-			want: `{"aud":"wiki","azp":"wiki","email":"alice@example.com","email_verified":true,"iss":"https://idm.example.com",` +
-				`"name":"Alice","preferred_username":"alice@idm.example.com","role":["reader","writer"],"scopes":["email","openid"],"sub":"u1"}`},
+			want: `{"aud":"wiki","auth_time":1700000000,"azp":"wiki","email":"alice@example.com","email_verified":true,` + times + `"iss":"https://idm.example.com",` +
+				ids + added + `"preferred_username":"alice@idm.example.com","role":["reader","writer"],"scopes":["email","openid"],"sub":"u1"}`},
 		{name: "no email scope", person: alice, scopes: []string{"openid"},
-			want: `{"aud":"wiki","azp":"wiki","iss":"https://idm.example.com","name":"Alice",` +
+			want: `{"aud":"wiki","auth_time":1700000000,"azp":"wiki",` + times + `"iss":"https://idm.example.com",` + ids + added +
 				`"preferred_username":"alice@idm.example.com","role":["reader","writer"],"scopes":["openid"],"sub":"u1"}`},
-		{name: "scope nobody gives", person: alice, scopes: []string{"openid", "profile"}, refuse: "gives them profile."},
-		{name: "no scopes", person: alice, refuse: "Pick the scopes"},
-		{name: "no openid", person: alice, scopes: []string{"email"}, refuse: "Without the openid scope"},
-		{name: "in no mapped group", person: []string{"name", "bob"}, scopes: []string{"openid"}, refuse: "bob is refused"},
+		{name: "scope nobody gives", person: alice, scopes: []string{"openid", "profile"}, refuse: "grants profile to alice."},
+		{name: "no scopes", person: alice, refuse: "at least one scope"},
+		{name: "no openid", person: alice, scopes: []string{"email"}, refuse: "openid scope is required"},
+		{name: "in no mapped group", person: []string{"name", "bob"}, scopes: []string{"openid"}, refuse: "grants openid to bob"},
 		{name: "expired", person: append([]string{"account_expire", "2025-01-01T00:00:00Z"}, alice...), scopes: []string{"openid"}, refuse: "expired"},
 		{name: "not yet valid", person: append([]string{"account_valid_from", "2027-01-01T00:00:00Z"}, alice...), scopes: []string{"openid"}, refuse: "not valid yet"},
 	}
@@ -142,7 +147,7 @@ func testPreviewDialog(t *testing.T, self string, listed bool) {
 	if listed {
 		claims("bob")
 	} else {
-		until("the question", func() bool { return s.Has("Pick who to view the token as.") })
+		until("the question", func() bool { return s.Has("Select a user.") })
 	}
 	// Typing replaces whoever is shown.
 	s.Type("alice")

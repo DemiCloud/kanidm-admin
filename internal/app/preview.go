@@ -32,14 +32,18 @@ func clientScopeNames(client kanidm.Entry) []string {
 	return slices.Compact(out)
 }
 
-// updatedAtNote stands in for updated_at, a number the server takes from the
-// account's last change, which the API does not return.
-const updatedAtNote = "(number, Kanidm 1.10 and later: when the account last changed)"
+// Stand-ins for what a sign-in adds, of the types Kanidm 1.11 and later send.
+// Older releases send less, but do not say which they are.
+const (
+	sampleTime = 1700000000
+	sampleLife = 900 // seconds an ID token lasts
+	sampleID   = "00000000-0000-0000-0000-000000000000"
+)
 
 // previewClaims works out what Kanidm puts in the ID token and userinfo answer
 // when person signs in to client asking for requested. It mirrors the server's
-// s_claims_for_account and extra_claims_for_account, leaving out what differs
-// with every sign-in. An error says why there would be no token.
+// s_claims_for_account and extra_claims_for_account, with stand-ins for what
+// differs with every sign-in. An error says why there would be no token.
 func previewClaims(issuer string, client, person kanidm.Entry, groups []kanidm.Entry, requested []string, now time.Time) (map[string]any, error) {
 	who, name := person.Get("name"), client.Get("name")
 	if t, err := time.Parse(time.RFC3339, person.Get("account_expire")); err == nil && !now.Before(t) {
@@ -49,7 +53,7 @@ func previewClaims(issuer string, client, person kanidm.Entry, groups []kanidm.E
 		return nil, errors.New(who + " cannot sign in: the account is not valid yet.")
 	}
 	if len(requested) == 0 {
-		return nil, errors.New("Pick the scopes the application asks for.")
+		return nil, errors.New("Select at least one scope.")
 	}
 	of := person.Attrs["memberof"]
 	matched := func(attr string) []string {
@@ -69,13 +73,13 @@ func previewClaims(issuer string, client, person kanidm.Entry, groups []kanidm.E
 		}
 	}
 	if len(refused) > 0 {
-		return nil, errors.New(who + " is refused: no scope map of " + name + " gives them " + strings.Join(refused, ", ") + ".")
+		return nil, errors.New("Access denied: no scope map grants " + strings.Join(refused, ", ") + " to " + who + ".")
 	}
 	scopes := append(matched("oauth2_rs_sup_scope_map"), requested...)
 	slices.Sort(scopes)
 	scopes = slices.Compact(scopes)
 	if !slices.Contains(scopes, "openid") {
-		return nil, errors.New("Without the openid scope there is no ID token and no userinfo.")
+		return nil, errors.New("The openid scope is required.")
 	}
 
 	out := map[string]any{}
@@ -114,8 +118,11 @@ func previewClaims(issuer string, client, person kanidm.Entry, groups []kanidm.E
 	out["aud"], out["azp"] = name, name
 	out["name"] = person.Get("displayname")
 	out["scopes"] = scopes
+	out["iat"], out["nbf"], out["exp"] = sampleTime, sampleTime, sampleTime+sampleLife
+	out["jti"], out["nonce"] = sampleID, "nonce"
+	out["auth_time"] = sampleTime
 	if slices.Contains(scopes, "profile") {
-		out["updated_at"] = updatedAtNote
+		out["updated_at"] = sampleTime
 	}
 	out["preferred_username"] = person.Get("spn")
 	if client.Get("oauth2_prefer_short_username") == "true" {
@@ -197,7 +204,7 @@ func (r *Root) openPreview(v *previewView) {
 		self = ""
 	}
 	v.who = pick("View as", self, "type to filter", people)
-	v.scopes = tags("Scopes", "pick or type", knownScopes).help("What the application asks for when someone signs in. It starts as everything the scope maps give.")
+	v.scopes = tags("Scopes", "pick or type", knownScopes).help("Scopes the application requests.")
 	v.scopes.multi.SetValues(configured)
 	v.form = formView{inputs: []*input{v.who, v.scopes}}
 	v.form.grow = func(h int32) {
@@ -224,7 +231,7 @@ func (r *Root) openPreview(v *previewView) {
 
 // update rebuilds the text when the choices give another.
 func (v *previewView) update() {
-	text, ok := "Pick who to view the token as.", false
+	text, ok := "Select a user.", false
 	i := slices.IndexFunc(v.people, func(e kanidm.Entry) bool { return e.Get("spn") == v.who.val() })
 	if i >= 0 {
 		claims, err := previewClaims(v.issuer, v.client, v.people[i], v.groups, v.scopes.multi.Values(), time.Now())
@@ -251,11 +258,9 @@ func (v *previewView) Draw(c *ui.Canvas, r ui.Rect) {
 	v.update()
 	v.form.Draw(c, r)
 	top := r.Y + c.Px(float64(v.formH))
-	note := "ID token and userinfo, worked out from the settings. Each sign-in adds times and ids."
-	for _, line := range c.Wrap(note, r.W, 12) {
-		c.Text(line, r.X, top, 12, false, c.Theme().Muted)
-		top += lineHeight(c)
-	}
+	note := "Simulated output"
+	c.Text(note, r.X, top, 12, false, c.Theme().Muted)
+	top += lineHeight(c)
 	c.Label("Claims")
 	v.out.Draw(c, ui.Rect{X: r.X, Y: top, W: r.W, H: r.Y + r.H - top})
 }

@@ -155,16 +155,18 @@ func TestCompatTokenPreview(t *testing.T) {
 		return id, info
 	}
 
-	// comparable drops what differs with every sign-in, and the order of groups.
+	// comparable sorts the groups, whose order does not matter.
 	comparable := func(claims map[string]any) map[string]any {
-		for _, k := range []string{"iat", "nbf", "exp", "auth_time", "nonce", "jti"} {
-			delete(claims, k)
-		}
 		if g, ok := claims["groups"].([]any); ok {
 			slices.SortFunc(g, func(a, b any) int { return strings.Compare(a.(string), b.(string)) })
 		}
 		return claims
 	}
+	// Releases do not report their version, so the script says which it started.
+	var major, minor int
+	_, err = fmt.Sscanf(os.Getenv("KANIDM_COMPAT_VERSION"), "%d.%d", &major, &minor)
+	must("KANIDM_COMPAT_VERSION", err)
+	older := func(than int) bool { return major == 1 && minor < than }
 
 	tests := []struct {
 		name   string
@@ -203,17 +205,25 @@ func TestCompatTokenPreview(t *testing.T) {
 			var want map[string]any
 			must("preview", json.Unmarshal(b, &want))
 			want = comparable(want)
+			if older(11) {
+				delete(want, "auth_time")
+			}
+			if older(10) {
+				delete(want, "updated_at")
+			}
 
 			id, info := signIn(t, tt.scopes)
 			for what, got := range map[string]map[string]any{"ID token": id, "userinfo": info} {
 				got = comparable(got)
 				expect := maps.Clone(want)
-				if got["updated_at"] == nil { // releases before 1.10
+				if got["updated_at"] == nil { // 1.8 sends null
 					delete(got, "updated_at")
-					delete(expect, "updated_at")
 				}
-				if _, ok := got["updated_at"].(float64); ok && expect["updated_at"] == updatedAtNote {
-					got["updated_at"] = updatedAtNote
+				// What differs with every sign-in only has to be of the same type.
+				for _, k := range []string{"iat", "nbf", "exp", "auth_time", "nonce", "jti", "updated_at"} {
+					if _, ok := got[k]; ok && reflect.TypeOf(got[k]) == reflect.TypeOf(expect[k]) {
+						got[k] = expect[k]
+					}
 				}
 				for k, v := range got {
 					if !reflect.DeepEqual(v, expect[k]) {
