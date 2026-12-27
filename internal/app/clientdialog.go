@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"image"
 	_ "image/gif" // the formats a preview can show
 	_ "image/jpeg"
@@ -243,18 +242,20 @@ func (d *clientDialog) upload() {
 		return
 	}
 	d.image.note = ""
+	var size string // set if the image was resized
 	d.r.run(d.cluster, "Upload image", true, func(ctx context.Context, c *kanidm.Client) error {
 		file, data, err := loadImage(ctx, from)
 		if err != nil {
 			return err
 		}
-		if tooLarge(data) {
-			return fmt.Errorf("the image is larger than %d x %d pixels", maxImageSide, maxImageSide)
+		file, data, size, err = fitImage(file, data)
+		if err != nil {
+			return err
 		}
 		return c.SetImage(ctx, name, file, data)
 	}, func() {
 		d.src.set("")
-		d.r.app.Toast("Image uploaded")
+		d.r.app.Toast(uploaded(size))
 	})
 }
 

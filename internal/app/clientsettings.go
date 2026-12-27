@@ -224,7 +224,7 @@ var imageClient = &http.Client{CheckRedirect: func(req *http.Request, via []*htt
 }}
 
 // loadImage reads the image at a path or an https URL, up to a byte more than
-// the server takes, and names it by its type.
+// can be resized, and names it by its type.
 func loadImage(ctx context.Context, from string) (name string, data []byte, err error) {
 	u, err := url.Parse(from)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
@@ -242,7 +242,7 @@ func loadImage(ctx context.Context, from string) (name string, data []byte, err 
 			return "", nil, err
 		}
 		defer f.Close()
-		data, err = io.ReadAll(io.LimitReader(f, kanidm.MaxImage+1))
+		data, err = io.ReadAll(io.LimitReader(f, maxSource+1))
 		return from, data, err
 	}
 	if u.Scheme != "https" {
@@ -265,7 +265,7 @@ func loadImage(ctx context.Context, from string) (name string, data []byte, err 
 	if !ok {
 		return "", nil, fmt.Errorf("%s is not an image the server takes (%s)", u.Host, kind)
 	}
-	data, err = io.ReadAll(io.LimitReader(res.Body, kanidm.MaxImage+1))
+	data, err = io.ReadAll(io.LimitReader(res.Body, maxSource+1))
 	return "image" + ext, data, err
 }
 
