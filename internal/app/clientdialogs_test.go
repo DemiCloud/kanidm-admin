@@ -173,7 +173,8 @@ func TestClientDialogs(t *testing.T) {
 	if !s.Has(link) || s.Has("A title") {
 		t.Fatalf("dropped link not taken:\n%s", s.Dump())
 	}
-	drop(link, ui.DragData{Files: []string{file}})
+	// A browser drops an image with its link's address too; the image wins.
+	drop(link, ui.DragData{Files: []string{file}, Text: link})
 	if s.Has(link) {
 		t.Fatalf("dropped file not taken:\n%s", s.Dump())
 	}
