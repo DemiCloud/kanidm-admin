@@ -30,7 +30,7 @@ type rawView struct {
 	cluster  string
 	op       ui.Combo
 	request  *ui.TextArea
-	response *ui.TextArea
+	response *ui.CodeBlock
 	sample   string // what request was last filled with
 	focused  bool
 }
@@ -41,8 +41,7 @@ func (r *Root) newRawView(cluster string) *rawView {
 		v.op.Items = append(v.op.Items, o.label)
 	}
 	v.request = ui.NewTextArea(v.sample)
-	v.response = ui.NewTextArea("")
-	v.response.ReadOnly = true
+	v.response = ui.NewCodeBlock("", "")
 	v.op.OnChange = func(i int) {
 		// A request that was typed is left alone.
 		if i >= 0 && v.request.Text() == v.sample {
@@ -94,8 +93,11 @@ func (v *rawView) Draw(c *ui.Canvas, r ui.Rect) {
 func (*rawView) Event(ui.Event) bool { return false }
 
 func (v *rawView) show(s string) {
-	v.response = ui.NewTextArea(s)
-	v.response.ReadOnly = true
+	lang := "" // a message, not an answer
+	if json.Valid([]byte(s)) {
+		lang = "json"
+	}
+	v.response = ui.NewCodeBlock(s, lang)
 	v.r.app.Invalidate()
 }
 

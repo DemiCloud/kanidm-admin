@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -106,6 +107,9 @@ func TestRawEntries(t *testing.T) {
 			wait(tt.say, func() bool {
 				return strings.Contains(v.response.Text(), tt.say) || s.Has(tt.say)
 			})
+			if got, want := v.response.Lang() == "json", json.Valid([]byte(v.response.Text())); got != want {
+				t.Errorf("answer %q coloured as %q", v.response.Text(), v.response.Lang())
+			}
 			if path := os.Getenv("SIM_PNG"); path != "" {
 				s.Frame()
 				if err := s.PNG(path + "-raw-" + tt.name + ".png"); err != nil {
