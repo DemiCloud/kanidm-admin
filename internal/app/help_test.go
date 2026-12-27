@@ -53,7 +53,7 @@ func TestHelp(t *testing.T) {
 	}
 	s.Frame()
 
-	const tip = "a stolen code"
+	const tip = "stolen codes"
 	if s.Has(tip) {
 		t.Fatal("help shown before hovering")
 	}

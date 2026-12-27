@@ -12,7 +12,7 @@ import (
 )
 
 // The one line the dialog says when the settings cannot be seen.
-const domainHidden = "This account cannot see the domain settings; only admin can."
+const domainHidden = "Domain settings are visible to admin only."
 
 // domainSwitches are the yes/no settings, with what holds when one is unset.
 var domainSwitches = []struct {
@@ -20,8 +20,8 @@ var domainSwitches = []struct {
 	unset       bool
 	tip         string
 }{
-	{"Account recovery", kanidm.DomainRecovery, false, "Let users ask for a link to reset their own credentials."},
-	{"LDAP password sign-in", kanidm.LDAPUnixBind, true, "Let LDAP clients sign users in with their POSIX password."},
+	{"Account recovery", kanidm.DomainRecovery, false, "Users can request a credential reset link."},
+	{"LDAP password sign-in", kanidm.LDAPUnixBind, true, "Allow LDAP binds with the POSIX password."},
 	{"Easter eggs", kanidm.DomainEasterEggs, false, ""},
 }
 
@@ -50,7 +50,7 @@ func (r *Root) openDomain(cluster string) {
 	d := &domainDialog{r: r, cluster: cluster}
 	d.name = text("Display name", "", "Server default")
 	d.basedn = text("LDAP base DN", "", "From the domain name")
-	d.max = text("LDAP query limit", "", "Server default").help("The most attributes one LDAP search may ask for.")
+	d.max = text("LDAP query limit", "", "Server default").help("Maximum attributes per LDAP search.")
 	inputs := []*input{d.name, d.basedn, d.max}
 	for _, s := range domainSwitches {
 		in := toggle(s.label, s.unset).help(s.tip)

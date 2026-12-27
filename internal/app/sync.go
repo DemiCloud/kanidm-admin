@@ -168,7 +168,7 @@ func (r *Root) openSync(cluster string, e kanidm.Entry) {
 	d.yield = text("Yielded attributes", yielded(e), "mail legalname")
 	d.details = &formView{
 		inputs:  []*input{d.name, d.desc, d.portal, d.yield},
-		warning: "Kanidm and users may change the yielded attributes on imported entries. All others belong to the sync source.",
+		warning: "Yielded attributes are editable in Kanidm. All others are managed by the sync source.",
 	}
 	d.status()
 	d.tabs = ui.Tabs{

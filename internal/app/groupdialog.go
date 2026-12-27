@@ -35,7 +35,7 @@ func (r *Root) newGroupDialog(cluster string, e kanidm.Entry, all []kanidm.Entry
 	g.desc = text("Description", e.Get("description"), "")
 	g.mail = text("Email (first)", e.Get("mail"), "")
 	g.manager = managerPick(e.Get("entry_managed_by"), "", all)
-	g.posix = toggle("POSIX", isPosix(e)).help("Give the group a Unix group ID, so Linux and macOS machines can use it.")
+	g.posix = toggle("POSIX", isPosix(e)).help("Unix group ID for Linux and macOS.")
 	g.gid = text("GID number", e.Get("gidnumber"), "empty: chosen by the server").help("The Unix group ID.")
 	g.details = &formView{inputs: []*input{g.name, g.desc, g.mail, g.manager, g.posix}}
 	g.unix = &formView{inputs: []*input{g.gid}}

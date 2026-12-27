@@ -50,22 +50,22 @@ func clientSettings(e kanidm.Entry) []clientSetting {
 	var out []clientSetting
 	if isPublic(e) {
 		out = []clientSetting{{label: "Allow localhost redirects", attr: "oauth2_allow_localhost_redirect",
-			tip: "Let sign-in return to an application on the user's own computer (http://localhost), as desktop and command line tools do."}}
+			tip: "Allow http://localhost redirects, for desktop and CLI applications."}}
 	} else {
 		out = []clientSetting{
 			{label: "Require PKCE", attr: "oauth2_allow_insecure_client_disable_pkce", def: true, inverted: true,
-				tip: "The application must prove it started the sign-in it is finishing, so a stolen code is useless. Turn off only for applications that cannot do PKCE."},
+				tip: "Protects against stolen codes. Disable only if the application lacks PKCE support."},
 			{label: "Ask users for consent", attr: "oauth2_consent_prompt_enable", def: true,
-				tip: "Show users what the application will receive and let them approve it, at first sign-in and when the scopes change."},
+				tip: "Ask on first sign-in and when scopes change."},
 		}
 	}
 	return append(out,
 		clientSetting{label: "Device sign-in", attr: "oauth2_device_flow_enable",
-			tip: "Let devices without a browser, such as a TV or a remote shell, sign a user in with a code entered on another device."},
+			tip: "Code-based sign-in for devices without a browser."},
 		clientSetting{label: "Short usernames", attr: "oauth2_prefer_short_username",
-			tip: "Give the application the username as alice rather than alice@idm.example.com."},
+			tip: "Send alice instead of alice@idm.example.com."},
 		clientSetting{label: "Sign tokens with RS256", attr: "oauth2_jwt_legacy_crypto_enable",
-			tip: "Sign tokens with the older RSA method instead of ES256. Turn on only for applications that cannot check ES256 signatures."})
+			tip: "Use RSA instead of ES256, for applications without ES256 support."})
 }
 
 const claimMapAttr = "oauth2_rs_claim_map"
@@ -132,7 +132,7 @@ func (r *Root) claimMaps(cluster string, e kanidm.Entry) *manager {
 	name, uuid := e.Get("name"), e.Get("uuid")
 	columns := []ui.Column{{Title: "Claim", Width: 150}, {Title: "Group", Width: 220}, {Title: "Values", Width: 190}, {Title: "Join", Width: 60}}
 	joinInput := func(value string) *input {
-		return choice("Join values as", value, []string{"array", "csv", "ssv"}).help("How several values are sent: a JSON array, or one string separated by commas (csv) or spaces (ssv). It applies to the whole claim.")
+		return choice("Join values as", value, []string{"array", "csv", "ssv"}).help("JSON array, comma-separated (csv) or space-separated (ssv). Applies to the whole claim.")
 	}
 	// Setting a group's values replaces them, so an edit needs no removal first.
 	save := func(claim, group string, values []string, join string) {
@@ -156,9 +156,9 @@ func (r *Root) claimMaps(cluster string, e kanidm.Entry) *manager {
 		},
 		func() {
 			r.withGroups(cluster, func(groups []string) {
-				claim := text("Claim", "", "role").help("The name of an extra field put in the application's tokens.")
-				group := groupPick(groups).help("Members of this group get the claim.")
-				values := text("Values", "", "reader writer").help("What the claim holds for members of the group, separated by spaces or commas.")
+				claim := text("Claim", "", "role").help("Name of a custom token claim.")
+				group := groupPick(groups).help("Group that receives the claim.")
+				values := text("Values", "", "reader writer").help("Claim values, separated by spaces or commas.")
 				join := joinInput("")
 				r.form("Set a claim map", "Save", func() string {
 					cl, g, v := claim.val(), group.val(), values.list()
@@ -181,7 +181,7 @@ func (r *Root) claimMaps(cluster string, e kanidm.Entry) *manager {
 	m.onEdit(func(key string) {
 		claim, group, _ := strings.Cut(key, " ")
 		// Chips, so that a value holding spaces stays one value.
-		values := tags("Values", "type a value", nil).help("What the claim holds for members of the group.")
+		values := tags("Values", "type a value", nil).help("Claim values for this group.")
 		join := joinInput("")
 		for _, it := range m.items {
 			if it.key == key {

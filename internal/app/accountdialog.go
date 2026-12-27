@@ -82,7 +82,7 @@ func (r *Root) newAccountDialog(cluster string, e kanidm.Entry, all []kanidm.Ent
 	}
 	d.from = dateInput("Valid from", e.Get("account_valid_from"))
 	d.expires = dateInput("Expires", e.Get("account_expire"))
-	d.posix = toggle("POSIX", isPosix(e)).help("Give the account a Unix user ID and login shell, so it can sign in to Linux and macOS machines.")
+	d.posix = toggle("POSIX", isPosix(e)).help("Unix user ID and login shell for Linux and macOS sign-in.")
 	d.lockPosix()
 	d.gid = text("GID number", e.Get("gidnumber"), "empty: chosen by the server")
 	d.shell = suggest("Login shell", e.Get("loginshell"), "/bin/bash", shells)

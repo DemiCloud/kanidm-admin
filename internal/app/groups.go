@@ -131,19 +131,19 @@ var policy = []struct {
 	tip               string
 }{
 	{"authsession_expiry", "Session expiry (s)", "seconds", nil,
-		"How long a sign-in lasts before the user must sign in again."},
+		"Session lifetime."},
 	{"privilege_expiry", "Write mode expiry (s)", "seconds", nil,
-		"How long a session may make changes after the user re-authenticates."},
+		"Write mode duration after re-authentication."},
 	{"auth_password_minimum_length", "Password min length", "characters", nil,
-		"The shortest password members may set."},
+		"Minimum password length."},
 	{"credential_type_minimum", "Minimum credential", "", []string{"any", "mfa", "passkey", "attested_passkey"},
-		"The weakest sign-in members may use. mfa: a second factor or a passkey. attested_passkey: only approved kinds of security key."},
+		"Minimum credential type. mfa: second factor or passkey. attested_passkey: approved security keys only."},
 	{"limit_search_max_results", "Search result limit", "entries", nil,
-		"The most entries one search by a member may return."},
+		"Maximum results per search."},
 	{"limit_search_max_filter_test", "Search filter test limit", "entries", nil,
-		"The most entries the server examines for a member's search that no index covers."},
+		"Maximum entries examined by an unindexed search."},
 	{"allow_primary_cred_fallback", "Primary password fallback", "", []string{"true", "false"},
-		"Let members sign in over LDAP with their main password when they have no separate Unix password."},
+		"LDAP accepts the main password if no Unix password is set."},
 }
 
 func (r *Root) savePolicy(cluster string, e kanidm.Entry, want map[string]string) {

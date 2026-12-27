@@ -77,7 +77,7 @@ func (r *Root) editCluster(name string) {
 	}
 	n := text("Name", old.Name, "home")
 	u := text("URL", old.URL, "https://idm.example.com")
-	nodes := tags("Nodes", "optional host names", nil).help("The individual replica servers behind the URL.")
+	nodes := tags("Nodes", "optional host names", nil).help("Replica servers behind the URL.")
 	nodes.multi.SetValues(hostsOf(old))
 	ca := text("CA file", old.CA, "optional PEM, for a private CA")
 	r.form(title, "Save", func() string {

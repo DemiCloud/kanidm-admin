@@ -248,10 +248,10 @@ func (r *Root) signOut() {
 }
 
 // noKeyring warns that "Keep me signed in" cannot be honoured.
-const noKeyring = "No keyring: you stay signed in only until the app closes."
+const noKeyring = "No keyring: the session ends when the app closes."
 
 // notSaved says why "Keep me signed in" did not keep this session.
-const notSaved = "This account can make changes as soon as it signs in, so its session is not saved. You will be asked to sign in again next time."
+const notSaved = "Sessions with immediate write access are not saved."
 
 // setToken switches the active client to token. Only a read-only token is
 // cached; one asked for write mode, or able to write now, stays in memory.

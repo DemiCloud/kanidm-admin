@@ -479,7 +479,7 @@ func (r *Root) resetLink(cluster string, e kanidm.Entry) {
 		}, func() {
 			link := r.globalURL(cluster) + "/ui/reset?token=" + url.QueryEscape(tok.Token)
 			r.reveal("Reset link for "+e.Get("name"), "link", link,
-				"Send this to "+e.Get("name")+" privately: anyone with the link can set the account's credentials. It expires "+unixTime(tok.Expiry)+".")
+				"Send this to "+e.Get("name")+" privately: the link can set the account's credentials. Expires "+unixTime(tok.Expiry)+".")
 		})
 		return ""
 	}, hours)
@@ -536,7 +536,7 @@ func (r *Root) apiTokens(cluster string, now func() kanidm.Entry) *manager {
 		func() {
 			label := text("Label", "", "backup host")
 			expiry := dateInput("Expires", "")
-			write := toggle("Can write", false).help("Let this token change data, not only read it.")
+			write := toggle("Can write", false).help("Allow changes.")
 			r.form("New API token", "Create", func() string {
 				l := label.val()
 				if l == "" {

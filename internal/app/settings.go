@@ -52,9 +52,9 @@ func (r *Root) settings() {
 		start = automatic
 	}
 	theme := pick("Theme", current, "", labels)
-	connect := pick("Connect at start", start, "", clusters).help("The cluster to open when Kanidm Admin starts. Automatic opens the only one, if there is just one.")
+	connect := pick("Connect at start", start, "", clusters).help("Automatic connects only when there is one cluster.")
 	user := text("Sign in as", r.cfg.User, "optional")
-	keep := toggle("Keep me signed in", r.cfg.Cache).help("From the next sign-in, store the session on this computer, so starting again asks for no password until it expires.")
+	keep := toggle("Keep me signed in", r.cfg.Cache).help("Store the session on this computer until it expires. Applies from the next sign-in.")
 	r.form("Settings", "Save", func() string {
 		next := *r.cfg
 		if i := slices.Index(labels, theme.val()); i >= 0 {

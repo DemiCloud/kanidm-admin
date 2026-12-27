@@ -134,7 +134,7 @@ func (r *Root) scopeMaps(cluster string, e kanidm.Entry, sup bool) *manager {
 		a = "oauth2_rs_sup_scope_map"
 	}
 	scopesInput := func() *input {
-		return tags("Scopes", "pick or type", knownScopes).help("What the application may ask for. OpenID Connect needs openid; profile, email and groups add those details; other names are the application\x27s own.")
+		return tags("Scopes", "pick or type", knownScopes).help("Scopes the application may request. OpenID Connect requires openid.")
 	}
 	// Setting a group\x27s map replaces it, so an edit needs no removal first.
 	save := func(g string, s []string) {
@@ -154,7 +154,7 @@ func (r *Root) scopeMaps(cluster string, e kanidm.Entry, sup bool) *manager {
 		},
 		func() {
 			r.withGroups(cluster, func(groups []string) {
-				group := groupPick(groups).help("Members of this group get the scopes.")
+				group := groupPick(groups).help("Group granted the scopes.")
 				scopes := scopesInput()
 				r.form("Set a scope map", "Save", func() string {
 					g, s := group.val(), scopes.multi.Values()
