@@ -165,6 +165,10 @@ func TestClientDialogs(t *testing.T) {
 		s.Frame()
 	}
 	link := "https://idm.example.com/logo.png"
+	drop("All attributes", ui.DragData{Text: link})
+	if s.Has(link) {
+		t.Fatalf("link dropped outside the image taken:\n%s", s.Dump())
+	}
 	drop("Path or URL, or drop one here", ui.DragData{Text: link + "\nA title"})
 	if !s.Has(link) || s.Has("A title") {
 		t.Fatalf("dropped link not taken:\n%s", s.Dump())

@@ -197,7 +197,7 @@ func (d *clientDialog) save() {
 }
 
 // imageForm takes an image from a file or a web address: typed, browsed for
-// or dropped on the window. A terminal has no drop or, maybe, file dialog.
+// or dropped on the image. A terminal has no drop or, maybe, file dialog.
 func (d *clientDialog) imageForm() {
 	d.src, d.image = d.r.imageInput(func() string { return "Image of " + d.entry.Get("name") })
 }
@@ -364,6 +364,7 @@ func (v imageView) Draw(c *ui.Canvas, r ui.Rect) {
 	}
 	d.image.buttons = []button{{"Remove", remove}}
 	top := h + c.Rows(10, 0)
+	d.image.above = top
 	d.image.Draw(c, ui.Rect{X: r.X, Y: r.Y + top, W: r.W, H: r.H - top})
 }
 

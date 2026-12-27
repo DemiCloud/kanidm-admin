@@ -236,6 +236,7 @@ func (v domainImageView) Draw(c *ui.Canvas, r ui.Rect) {
 	c.Text(note, r.X, r.Y, 14, false, c.Theme().Muted)
 	d.image.buttons = []button{{"Remove", remove}}
 	top := c.RowHeight() + c.Rows(10, 0)
+	d.image.above = top
 	d.image.Draw(c, ui.Rect{X: r.X, Y: r.Y + top, W: r.W, H: r.H - top})
 }
 

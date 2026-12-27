@@ -227,15 +227,19 @@ type formView struct {
 	first   int    // input that gets focus
 	focused bool
 	buttons []button // under the inputs; a nil do disables one
-	// zone, if set, takes what is dragged onto the window while the form is up.
-	zone *ui.DropZone
+	// zone, if set, takes what is dropped on the first row or the above px
+	// over it.
+	zone  *ui.DropZone
+	above int32
 	// grow is told the height the rows take, when chips can change it.
 	grow func(h int32)
 }
 
 func (f *formView) Draw(c *ui.Canvas, r ui.Rect) {
 	if f.zone != nil {
-		c.DropWindow(*f.zone)
+		z := *f.zone
+		z.Rect = ui.Rect{X: r.X, Y: r.Y - f.above, W: r.W, H: f.above + c.RowHeight()}
+		c.DropZone(z)
 	}
 	th := c.Theme()
 	var lw int32
