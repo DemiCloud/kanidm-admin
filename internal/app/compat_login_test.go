@@ -13,6 +13,7 @@ import (
 	"crypto/x509"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash"
 	"io"
@@ -115,6 +116,56 @@ func compatCredentials(t *testing.T, ctx context.Context, admin *kanidm.Client, 
 		return reg
 	}
 	return update, func() { compatPost(t, "/v1/credential/_commit", session[0], nil) }
+}
+
+// TestCompatResetLockout locks a person out with a wrong password, then lets
+// them sign in again at once.
+func TestCompatResetLockout(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	admin := compatSignIn(t, ctx, "idm_admin", "KANIDM_COMPAT_PASSWORD_FILE")
+	const user, pass = "trent", "a long throwaway passphrase 42"
+	if err := admin.Create(ctx, kanidm.Person, kanidm.Attrs{"name": {user}, "displayname": {"Trent"}}); err != nil {
+		t.Fatal(err)
+	}
+	update, commit := compatCredentials(t, ctx, admin, user)
+	update(map[string]any{"password": pass})
+	var secret totpSecret
+	if err := json.Unmarshal(update("totpgenerate")["TotpCheck"], &secret); err != nil {
+		t.Fatal(err)
+	}
+	update(map[string]any{"totpverify": []any{secret.code(time.Now()), "phone"}})
+	commit()
+	id, err := admin.Attr(ctx, kanidm.Person, user, "uuid")
+	if err != nil || len(id) != 1 {
+		t.Fatalf("uuid %q, %v", id, err)
+	}
+
+	signIn := func(password string) error {
+		_, err := authenticate(ctx, admin.WithToken(""), user, password, fmt.Sprintf("%06d", secret.code(time.Now())), false, nil, webauthn.Prompts{})
+		return err
+	}
+	// From the fourth failure the account stays locked until the 30 second
+	// code window ends, so start at the beginning of one.
+	time.Sleep(time.Until(time.Now().Truncate(30 * time.Second).Add(31 * time.Second)))
+	for range 5 {
+		if signIn("not the passphrase at all") == nil {
+			t.Fatal("signed in with a wrong password")
+		}
+		time.Sleep(1100 * time.Millisecond)
+	}
+	if signIn(pass) == nil {
+		t.Fatal("the account is not locked")
+	}
+	if err := admin.ResetLockout(ctx, id[0]); errors.Is(err, kanidm.ErrNoLockoutReset) {
+		t.Skip(err)
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	if err := signIn(pass); err != nil {
+		t.Fatalf("still locked: %v", err)
+	}
 }
 
 // TestCompatSignIn signs in the ways the app offers, as a person who has a

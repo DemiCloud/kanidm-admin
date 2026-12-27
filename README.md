@@ -29,7 +29,8 @@ The screenshots show sample data.
   counts, and accounts that have expired or expire within 30 days.
 - **Users and service accounts**: profile, validity period, group membership,
   POSIX settings, SSH keys, client certificates, API tokens, RADIUS secrets,
-  service account login sessions, and credential reset links with a QR code.
+  service account login sessions, credential reset links with a QR code, and
+  lockout reset.
 - **Groups**: list or tree view, members, POSIX settings and account policy, including
   the attestation CA list for security keys.
 - **OAuth2 clients**: confidential and public clients, redirect URLs, scope and

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // The object kinds, as they appear in the API path.
@@ -68,6 +69,20 @@ func (c *Client) SetAttr(ctx context.Context, kind, id, attr string, values ...s
 		return c.send(ctx, http.MethodDelete, none, kind, id, "_attr", attr)
 	}
 	return c.send(ctx, http.MethodPut, values, kind, id, "_attr", attr)
+}
+
+// ErrNoLockoutReset is a server that predates lockout reset.
+var ErrNoLockoutReset = errors.New("this server cannot reset a lockout")
+
+// ResetLockout ends the temporary lock that failed sign-ins put on a person.
+// The server clears a lock that lasts past the given time, so that is now.
+func (c *Client) ResetLockout(ctx context.Context, id string) error {
+	err := c.SetAttr(ctx, Person, id, "account_softlock_expire", time.Now().UTC().Format(time.RFC3339))
+	var e *Error
+	if errors.As(err, &e) && strings.Contains(e.Error(), "invalidattributename") {
+		return ErrNoLockoutReset
+	}
+	return err
 }
 
 // AddAttr appends values to attr.

@@ -126,9 +126,17 @@ func (r *Root) userActions(cluster string, e kanidm.Entry) []ui.MenuItem {
 	}
 	items := []ui.MenuItem{do("Open", r.openAccount)}
 	if e.Get(kindAttr) == kanidm.Person {
-		items = append(items, do("Generate Reset Link", r.resetLink), do("Send Test Message", r.sendTestMessage))
+		items = append(items, do("Generate Reset Link", r.resetLink), do("Reset Lockout", r.resetLockout), do("Send Test Message", r.sendTestMessage))
 	}
 	return append(items, ui.MenuItem{Separator: true}, do("Delete", r.deleteEntry))
+}
+
+// resetLockout lets a person try to sign in again straight away.
+func (r *Root) resetLockout(cluster string, e kanidm.Entry) {
+	id := e.Get("uuid")
+	r.run(cluster, "Reset lockout for "+e.Get("name"), true, func(ctx context.Context, c *kanidm.Client) error {
+		return c.ResetLockout(ctx, id)
+	}, nil)
 }
 
 // changed returns the fields that differ from the entry, as a patch.
