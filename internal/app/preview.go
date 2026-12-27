@@ -168,7 +168,7 @@ type previewView struct {
 	formH          int32
 	text           string
 	ok             bool // text is claims, not a reason
-	out            *ui.TextArea
+	out            *ui.CodeBlock
 }
 
 func (r *Root) previewToken(cluster string, client kanidm.Entry) {
@@ -188,7 +188,15 @@ func (r *Root) previewToken(cluster string, client kanidm.Entry) {
 
 func (r *Root) openPreview(v *previewView) {
 	configured := clientScopeNames(v.client)
-	v.who = pick("View as", "", "type to filter", namesOf(v.people, "spn"))
+	// Start as whoever is signed in; a service account is not in the list.
+	people := namesOf(v.people, "spn")
+	r.mu.Lock()
+	self := r.who
+	r.mu.Unlock()
+	if !slices.Contains(people, self) {
+		self = ""
+	}
+	v.who = pick("View as", self, "type to filter", people)
 	v.scopes = tags("Scopes", "pick or type", knownScopes).help("What the application asks for when someone signs in. It starts as everything the scope maps give.")
 	v.scopes.multi.SetValues(configured)
 	v.form = formView{inputs: []*input{v.who, v.scopes}}
@@ -230,8 +238,12 @@ func (v *previewView) update() {
 		return
 	}
 	v.text, v.ok = text, ok
-	v.out = ui.NewTextArea(text)
-	v.out.ReadOnly = true
+	lang := ""
+	if ok {
+		lang = "json"
+	}
+	v.out = ui.NewCodeBlock(text, lang)
+	v.out.NoLineNumbers = true
 }
 
 // Draw implements ui.View.

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -74,11 +75,23 @@ func TestPreviewClaims(t *testing.T) {
 
 // The preview opens from the client and answers for whoever is picked.
 func TestPreviewDialog(t *testing.T) {
+	for _, tt := range []struct {
+		name, self string
+		listed     bool // the signed-in account is a person, so the preview starts as them
+	}{
+		{"service account", "admin@idm.example.com", false},
+		{"person", "bob@idm.example.com", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) { testPreviewDialog(t, tt.self, tt.listed) })
+	}
+}
+
+func testPreviewDialog(t *testing.T, self string, listed bool) {
 	answers := map[string]string{
 		"/status":    `true`,
-		"/v1/self":   `{"youare":{"attrs":{"uuid":["u0"],"spn":["admin@idm.example.com"]}}}`,
+		"/v1/self":   `{"youare":{"attrs":{"uuid":["u0"],"spn":["` + self + `"]}}}`,
 		"/v1/group":  `[{"attrs":{"uuid":["g2"],"name":["staff"],"spn":["staff@idm.example.com"]}}]`,
-		"/v1/person": `[{"attrs":{"uuid":["u1"],"name":["alice"],"spn":["alice@idm.example.com"],"displayname":["Alice"],"memberof":["staff@idm.example.com"]}}]`,
+		"/v1/person": `[{"attrs":{"uuid":["u1"],"name":["alice"],"spn":["alice@idm.example.com"],"displayname":["Alice"],"memberof":["staff@idm.example.com"]}},{"attrs":{"uuid":["u2"],"name":["bob"],"spn":["bob@idm.example.com"],"displayname":["Bob"],"memberof":["staff@idm.example.com"]}}]`,
 		"/v1/oauth2": `[{"attrs":{"uuid":["c1"],"name":["wiki"],"class":["oauth2_resource_server_basic"],"oauth2_rs_scope_map":["staff@idm.example.com: {\"openid\"}"]}}]`,
 		"/oauth2/openid/wiki/.well-known/openid-configuration": `{"issuer":"https://idm.example.com/oauth2/openid/wiki"}`,
 	}
@@ -122,8 +135,30 @@ func TestPreviewDialog(t *testing.T) {
 	for _, text := range []string{"Clients", "wiki", "Edit", "Open", "Preview token"} {
 		click(text)
 	}
-	until("the question", func() bool { return s.Has("Pick who to view the token as.") })
+	claims := func(who string) {
+		t.Helper()
+		until(who+"'s claims", func() bool { return s.Has(`"` + who + `@idm.example.com"`) })
+	}
+	if listed {
+		claims("bob")
+	} else {
+		until("the question", func() bool { return s.Has("Pick who to view the token as.") })
+	}
+	// Typing replaces whoever is shown.
 	s.Type("alice")
 	s.Key(ui.KeyReturn)
-	until("alice's claims", func() bool { return s.Has(`"preferred_username": "alice@idm.example.com"`) })
+	claims("alice")
+
+	// The list still offers everyone, to switch again.
+	png := func(name string) {
+		if dir := os.Getenv("PREVIEW_PNG"); dir != "" {
+			if err := s.PNG(dir + "/" + name + ".png"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	png("claims")
+	s.Click(828, 112) // the arrow of "View as"
+	until("both people", func() bool { return s.Has("bob@idm.example.com") && s.Has("alice@idm.example.com") })
+	png("list")
 }
