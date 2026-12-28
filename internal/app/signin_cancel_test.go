@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -72,7 +73,7 @@ func closed(c chan struct{}) func() bool {
 
 // passkeySignIn starts the app against a passkey-only account and chooses
 // passkey sign-in, which assert then answers.
-func passkeySignIn(t *testing.T, assert asserter) (*ui.Sim, func(string, func() bool)) {
+func passkeySignIn(t *testing.T, assert asserter, setup ...func(*Root)) (*ui.Sim, func(string, func() bool)) {
 	t.Helper()
 	fakeKeyring(t, nil)
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -95,6 +96,10 @@ func passkeySignIn(t *testing.T, assert asserter) (*ui.Sim, func(string, func() 
 		return kanidm.New(kanidm.Options{BaseURL: cl.URL, Insecure: true})
 	}, cfg)
 	root.assert = assert
+	root.phoneReady = func(context.Context) error { return errors.ErrUnsupported }
+	for _, f := range setup {
+		f(root)
+	}
 	win := ui.Config{Root: root}
 	root.Window(&win)
 	s := ui.NewSim(win, 1000, 700)
@@ -108,8 +113,12 @@ func passkeySignIn(t *testing.T, assert asserter) (*ui.Sim, func(string, func() 
 			time.Sleep(5 * time.Millisecond)
 		}
 	}
-	wait("sign-in prompt", func() bool { return s.Has("Sign in with passkey") })
-	if err := s.ClickText("Sign in with passkey"); err != nil {
+	button := "Sign in with passkey"
+	if assert == nil {
+		button = "Sign in with phone"
+	}
+	wait("sign-in prompt", func() bool { return s.Has(button) })
+	if err := s.ClickText(button); err != nil {
 		t.Fatal(err)
 	}
 	return s, wait

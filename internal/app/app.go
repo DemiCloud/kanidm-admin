@@ -37,14 +37,17 @@ type Root struct {
 	Version  string   // shown in About
 	Insecure bool     // certificates are not verified; a warning stays on screen
 	assert   asserter // passkeys and security keys; nil where unsupported
-	overview *overview
-	managers []string    // SPNs "Managed by" offers in a table cell
-	pages    []*listPage // by tab; nil for the overview
-	users    *listPage
-	groups   *listPage
-	clients  *listPage
-	syncs    *listPage
-	images   map[string]clientPreview // by hash; UI goroutine only
+	phone    asserter // passkeys on a phone, by a code it scans
+	// phoneReady is nil when this computer can reach a phone.
+	phoneReady func(context.Context) error
+	overview   *overview
+	managers   []string    // SPNs "Managed by" offers in a table cell
+	pages      []*listPage // by tab; nil for the overview
+	users      *listPage
+	groups     *listPage
+	clients    *listPage
+	syncs      *listPage
+	images     map[string]clientPreview // by hash; UI goroutine only
 
 	mu     sync.Mutex
 	active string // cluster name, "" when disconnected
@@ -70,7 +73,7 @@ type Root struct {
 
 // New returns the root view; Start binds it to an app.
 func New(connect Connector, cfg *config.Config) *Root {
-	r := &Root{connect: connect, cfg: cfg}
+	r := &Root{connect: connect, cfg: cfg, phone: webauthn.GetWith, phoneReady: webauthn.HybridAvailable}
 	r.prefs = r.readState()
 	if webauthn.Available() {
 		r.assert = webauthn.GetWith

@@ -84,7 +84,12 @@ make windows    # build/kanidm-admin.exe
 You can also sign in with a passkey or security key: enter your username and
 choose **Sign in with passkey**. On Windows, follow the Windows prompt. On Linux
 this needs a FIDO2 USB security key and the FIDO udev rules (systemd 252 or
-later, or `libfido2`); phones and password-manager passkeys do not work there.
+later, or `libfido2`); password-manager passkeys on the computer do not work
+there.
+
+For a passkey on a phone, choose **Sign in with phone** and scan the QR code.
+It needs Bluetooth on the computer and on the phone, and is shown only where
+Bluetooth is available (Windows and Linux; not yet tested on Linux).
 
 **File > Sign out** ends the session on the server and forgets the saved sign-in.
 **File > Disconnect** keeps it, so reconnecting does not ask again.

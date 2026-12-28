@@ -3,6 +3,7 @@ module github.com/DemiCloud/kanidm-admin
 go 1.26.0
 
 require (
+	github.com/coder/websocket v1.8.17 // indirect
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e // indirect
 )
@@ -23,6 +24,6 @@ require (
 )
 
 require (
-	github.com/DemiCloud/DemiBase v0.13.0
+	github.com/DemiCloud/DemiBase v0.14.0
 	github.com/DemiCloud/DemiGlass v0.42.0
 )

@@ -129,7 +129,8 @@ func (r *Root) signIn(title, note string, privileged bool, done func()) {
 	busy := false
 	cancelled := false // the dialog was dismissed; UI goroutine only
 	stop := context.CancelFunc(func() {})
-	submit := func() {
+	// attempt signs in; assert answers a passkey, on a phone if phone.
+	attempt := func(assert asserter, phone bool) {
 		if busy {
 			return
 		}
@@ -149,16 +150,24 @@ func (r *Root) signIn(title, note string, privileged bool, done func()) {
 				form.note = line
 			}
 		})
+		closePhone := func() {}
+		if phone {
+			prompts.Hybrid, closePhone = r.phonePrompts(cancel)
+		}
 		go func() {
 			defer cancel()
 			tok, err := authenticate(ctx, client, u, p, c, privileged, assert, prompts)
 			r.app.Post(func() {
+				closePhone()
 				if cancelled {
 					return
 				}
 				busy = false
 				if err != nil {
 					form.note = err.Error()
+					if phone && errors.Is(err, context.Canceled) {
+						form.note = ""
+					}
 					pass.Text = ""
 					return
 				}
@@ -170,18 +179,22 @@ func (r *Root) signIn(title, note string, privileged bool, done func()) {
 			})
 		}()
 	}
+	submit := func() { attempt(assert, false) }
 	pass.OnEnter, code.OnEnter, user.OnEnter = submit, submit, submit
-	rows := 3
-	if assert != nil {
-		rows++
-		form.buttons = []button{{"Sign in with passkey", func() {
+	passkey := func(label string, assert asserter, phone bool) button {
+		return button{label, func() {
 			if strings.TrimSpace(user.Text) == "" {
 				form.note = "Enter your username first."
 				return
 			}
 			pass.Text, code.Text = "", ""
-			submit()
-		}}}
+			attempt(assert, phone)
+		}}
+	}
+	rows := 3
+	if assert != nil {
+		rows++
+		form.buttons = []button{passkey("Sign in with passkey", assert, false)}
 	}
 	d = &ui.Dialog{Title: title, Body: form, BodySize: ui.Size{W: 440, H: formHeight(rows) + 40}} // room for progress or an error
 	d.Right = []ui.DialogButton{
@@ -189,6 +202,21 @@ func (r *Root) signIn(title, note string, privileged bool, done func()) {
 		{Label: "OK", Default: true, Keep: true, Do: submit},
 	}
 	d.Open(r.app)
+	// Looking for Bluetooth can block, so the phone button arrives later.
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if r.phoneReady(ctx) != nil {
+			return
+		}
+		r.app.Post(func() {
+			if len(form.buttons) == 0 {
+				d.BodySize.H += formHeight(1)
+			}
+			form.buttons = append(form.buttons, passkey("Sign in with phone", r.phone, true))
+			r.app.Invalidate()
+		})
+	}()
 	r.mu.Lock()
 	cache := r.cache
 	r.mu.Unlock()
