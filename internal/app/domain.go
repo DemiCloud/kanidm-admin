@@ -156,14 +156,17 @@ func (d *domainDialog) save() {
 		d.r.app.Alert("Domain settings", "The LDAP query limit is a number, or empty for the default.")
 	default:
 		names := slices.Sorted(maps.Keys(changes))
-		d.r.run(d.cluster, "Save domain settings", true, d.r.guard(d.check(names, changes), func(ctx context.Context, c *kanidm.Client) error {
-			for _, attr := range slices.Sorted(maps.Keys(changes)) {
-				if err := c.SetDomainAttr(ctx, attr, changes[attr]...); err != nil {
-					return fmt.Errorf("%s: %w", attr, err)
+		k := d.check(names, changes)
+		d.r.confirmChanges("Save domain settings", k, func() {
+			d.r.run(d.cluster, "Save domain settings", true, d.r.guard(k, func(ctx context.Context, c *kanidm.Client) error {
+				for _, attr := range slices.Sorted(maps.Keys(changes)) {
+					if err := c.SetDomainAttr(ctx, attr, changes[attr]...); err != nil {
+						return fmt.Errorf("%s: %w", attr, err)
+					}
 				}
-			}
-			return nil
-		}), d.load)
+				return nil
+			}), d.load)
+		})
 	}
 }
 

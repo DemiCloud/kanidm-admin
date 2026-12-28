@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/DemiCloud/kanidm-admin/internal/kanidm"
 )
@@ -38,6 +39,7 @@ func notFound(err error) bool {
 type change struct {
 	cluster, what string
 	back          call
+	at            time.Time
 	pending       bool // being undone; UI goroutine only
 
 	mu     sync.Mutex // one undo at a time
@@ -85,7 +87,7 @@ func (r *Root) record(cluster, what string, do reversible, done func()) {
 		}
 		if err == nil && back != nil {
 			// Not left to done, which is skipped after a switch of cluster.
-			made := &change{cluster: cluster, what: what, back: back}
+			made := &change{cluster: cluster, what: what, back: back, at: time.Now()}
 			r.app.Post(func() {
 				// The cluster may have been edited or removed while this ran.
 				if now, _ := r.cfg.Cluster(cluster); now.URL == at.URL && r.outs[key] == outs {

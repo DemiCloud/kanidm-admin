@@ -203,6 +203,16 @@ func (g *groupDialog) saveDetails() {
 	changed := slices.ContainsFunc(slices.Collect(maps.Keys(want)), func(n string) bool { return want[n] != e.Get(n) })
 	extend := on && (!isPosix(e) || g.gid.val() != e.Get("gidnumber"))
 	apply := func() {
+		// What follows the write, or all there is to do without one.
+		then := func() {
+			switch {
+			case !on && isPosix(e):
+				g.posix.sw.On = true                      // Cancel leaves it on; a removal's reload turns it off
+				g.r.saveCell(g.cluster, e, "posix", "No") // asks first
+			case !changed && !extend:
+				g.r.app.Toast("Nothing to save")
+			}
+		}
 		if changed || extend {
 			id := e.Get("uuid")
 			sent, values := []string{}, kanidm.Attrs{}
@@ -216,25 +226,23 @@ func (g *groupDialog) saveDetails() {
 			}
 			k := entryCheck(g.cluster, kanidm.Group, e, sent, values)
 			k.stale = g.revert
-			write := g.r.guard(k, func(ctx context.Context, c *kanidm.Client) error {
-				if err := setAttrs(ctx, c, e, want); err != nil || !extend {
+			g.r.confirmChanges("Save "+e.Get("name"), k, func() {
+				write := g.r.guard(k, func(ctx context.Context, c *kanidm.Client) error {
+					if err := setAttrs(ctx, c, e, want); err != nil || !extend {
+						return err
+					}
+					err := c.UnixExtend(ctx, kanidm.Group, id, gid, "")
+					if err != nil && changed {
+						return partly([]string{"details"}, []string{"POSIX"}, err)
+					}
 					return err
-				}
-				err := c.UnixExtend(ctx, kanidm.Group, id, gid, "")
-				if err != nil && changed {
-					return partly([]string{"details"}, []string{"POSIX"}, err)
-				}
-				return err
+				})
+				g.r.record(g.cluster, "Save "+e.Get("name"), attrsChange(kanidm.Group, id, slices.Sorted(maps.Keys(want)), write), nil)
+				then()
 			})
-			g.r.record(g.cluster, "Save "+e.Get("name"), attrsChange(kanidm.Group, id, slices.Sorted(maps.Keys(want)), write), nil)
+			return
 		}
-		switch {
-		case !on && isPosix(e):
-			g.posix.sw.On = true                      // Cancel leaves it on; a removal's reload turns it off
-			g.r.saveCell(g.cluster, e, "posix", "No") // asks first
-		case !changed && !extend:
-			g.r.app.Toast("Nothing to save")
-		}
+		then()
 	}
 	if old, now := e.Get("name"), want["name"]; now != old {
 		g.r.app.Confirm("Rename", "Rename "+old+" to "+now+" on "+g.cluster+"?", "Rename", func() {

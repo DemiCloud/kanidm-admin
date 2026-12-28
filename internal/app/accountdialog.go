@@ -395,21 +395,23 @@ func (d *accountDialog) save() {
 		}
 		k := entryCheck(cluster, kind, e, sent, want)
 		k.stale = d.revert
-		write = r.guard(k, write)
-		switch undoable := slices.Concat(names, single); {
-		case len(undoable) > 0:
-			r.record(cluster, what, attrsChange(kind, id, undoable, write), nil)
-		case extend: // POSIX settings cannot be undone
-			r.run(cluster, what, true, write, nil)
-		case !remove:
-			r.app.Toast("Nothing to save")
-		}
-		if remove {
-			// On again, so that Cancel leaves it on. The reload after a
-			// removal turns it off.
-			d.posix.sw.On = true
-			r.saveCell(cluster, e, "posix", "No") // asks first
-		}
+		r.confirmChanges(what, k, func() {
+			write = r.guard(k, write)
+			switch undoable := slices.Concat(names, single); {
+			case len(undoable) > 0:
+				r.record(cluster, what, attrsChange(kind, id, undoable, write), nil)
+			case extend: // POSIX settings cannot be undone
+				r.run(cluster, what, true, write, nil)
+			case !remove:
+				r.app.Toast("Nothing to save")
+			}
+			if remove {
+				// On again, so that Cancel leaves it on. The reload after a
+				// removal turns it off.
+				d.posix.sw.On = true
+				r.saveCell(cluster, e, "posix", "No") // asks first
+			}
+		})
 	}
 
 	// Posted, so that the confirmation has closed before anything opens.

@@ -227,17 +227,19 @@ func (d *syncDialog) save() {
 	}
 	k := listCheck(d.cluster, d.entry, names, values, (*kanidm.Client).SyncAccounts)
 	k.stale = d.revert
-	d.r.run(d.cluster, "Save "+name, true, d.r.guard(k, func(ctx context.Context, c *kanidm.Client) error {
-		if len(changed) > 0 {
-			if err := c.Patch(ctx, kanidm.SyncAccount, uuid, changed); err != nil {
-				return err
+	d.r.confirmChanges("Save "+name, k, func() {
+		d.r.run(d.cluster, "Save "+name, true, d.r.guard(k, func(ctx context.Context, c *kanidm.Client) error {
+			if len(changed) > 0 {
+				if err := c.Patch(ctx, kanidm.SyncAccount, uuid, changed); err != nil {
+					return err
+				}
 			}
-		}
-		if yield {
-			return c.SetSyncYield(ctx, uuid, want)
-		}
-		return nil
-	}), nil)
+			if yield {
+				return c.SetSyncYield(ctx, uuid, want)
+			}
+			return nil
+		}), nil)
+	})
 }
 
 // revert puts the fields of attributes changed elsewhere back to what was loaded.

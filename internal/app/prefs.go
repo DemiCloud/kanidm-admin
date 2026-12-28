@@ -19,6 +19,7 @@ type prefs struct {
 	GroupTree       bool              `json:"group_tree"`
 	BuiltIns        bool              `json:"built_ins"`
 	Tables          map[string]string `json:"tables,omitempty"` // tab title: ui.Table.Layout
+	PreviewChanges  bool              `json:"preview_changes,omitempty"`
 }
 
 // builtinPrefix starts the UUIDs KanIDM reserves for the entries it ships:

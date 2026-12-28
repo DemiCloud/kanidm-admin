@@ -192,9 +192,11 @@ func (d *clientDialog) save() {
 		names := slices.Sorted(maps.Keys(patch))
 		k := entryCheck(d.cluster, kanidm.OAuth2, e, names, patch)
 		k.stale = d.revert
-		r.record(d.cluster, "Save "+name, attrsChange(kanidm.OAuth2, e.Get("uuid"), names, r.guard(k, func(ctx context.Context, c *kanidm.Client) error {
-			return c.Patch(ctx, kanidm.OAuth2, name, patch)
-		})), nil)
+		r.confirmChanges("Save "+name, k, func() {
+			r.record(d.cluster, "Save "+name, attrsChange(kanidm.OAuth2, e.Get("uuid"), names, r.guard(k, func(ctx context.Context, c *kanidm.Client) error {
+				return c.Patch(ctx, kanidm.OAuth2, name, patch)
+			})), nil)
+		})
 	}
 }
 

@@ -39,9 +39,17 @@ Sessions use `DemiBase/secret`. The plaintext `tokens.json` of 0.1.x is deleted 
 Config is what the user writes; state is what the app records. State goes in `state/` beside a portable config, else `$XDG_STATE_HOME/kanidm-admin` on Linux, `%LOCALAPPDATA%\kanidm-admin` on Windows and the user config directory elsewhere: `window.json` (size, maximized, last tab, view options, columns) and `sessions.bin`. Same layout and names as `doszer`.
 
 
+## Preview before saving is opt-in
+
+Settings > Preview changes (off by default, kept in `window.json`) lists what the multi-field save forms will write. Single cell edits and writes that already confirm are not previewed.
+
+## A 429 is retried
+
+A request answered 429 was not processed, so writes are sent again too: at most twice, waiting what `Retry-After` asks, and not at all past ten seconds.
+
 ## Undo history is memory-only
 
-Edit > Undo (Ctrl+Z) reverses writes made in this run; the list is not saved, so nothing about entries lands on disk. Undo reads the entry again first and refuses if the values are no longer what this app wrote. Not recorded: passwords, secrets, tokens, reset links, POSIX settings, the password badlist, sync accounts, domain settings and reviving from the recycle bin. Editing a cluster's name or URL, or removing it, drops its history. A new URL or removal also drops what was saved to sign in at the old one. Sign out does not count as a cluster switch: a secret or an undo step still on its way is discarded, a write is still reported.
+Edit > Undo (Ctrl+Z) reverses writes made in this run; the list is not saved, so nothing about entries lands on disk. Undo reads the entry again first and refuses if the values are no longer what this app wrote. Enabling account policy on a group is undone with its class, unless the group has other policy attributes by then (checked against 1.12.4). Not recorded: passwords, secrets, tokens, reset links, POSIX settings, the password badlist, sync accounts, domain settings and reviving from the recycle bin. Editing a cluster's name or URL, or removing it, drops its history. A new URL or removal also drops what was saved to sign in at the old one. Sign out does not count as a cluster switch: a secret or an undo step still on its way is discarded, a write is still reported.
 
 ## Application log
 

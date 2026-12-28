@@ -180,7 +180,9 @@ func (r *Root) savePolicy(cluster string, e kanidm.Entry, want map[string]string
 	if enable {
 		do = withPolicyClass(id, do)
 	}
-	r.record(cluster, "Set account policy of "+e.Get("name"), do, nil)
+	r.confirmChanges("Set account policy of "+e.Get("name"), k, func() {
+		r.record(cluster, "Set account policy of "+e.Get("name"), do, nil)
+	})
 }
 
 // withPolicyClass makes the undo of the change that enabled account policy on a

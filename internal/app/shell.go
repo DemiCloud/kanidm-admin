@@ -115,6 +115,7 @@ func (r *Root) menus() []ui.Menu {
 		{Label: "&Settings", Items: []ui.MenuItem{
 			{Label: "Edit &clusters…", Do: r.editClusters},
 			{Label: "&Settings…", Do: r.settings},
+			{Label: "&Preview changes", Checked: r.prefs.PreviewChanges, Do: func() { r.prefs.PreviewChanges = !r.prefs.PreviewChanges }},
 		}},
 		{Label: "&Help", Items: []ui.MenuItem{
 			{Label: "Connection &status", Do: r.status},
@@ -166,13 +167,15 @@ func (r *Root) editMenu() []ui.MenuItem {
 	if ch, ok := r.lastChange(); ok {
 		undo = ui.MenuItem{Label: "&Undo " + strings.ReplaceAll(ch.what, "&", "&&"), Shortcut: "Ctrl+Z", Do: r.undo}
 	}
+	history := ui.MenuItem{Label: "Undo &history…", Do: r.showHistory}
 	p := r.page()
 	if p == nil {
-		return append([]ui.MenuItem{undo}, r.systemMenu()...)
+		return append([]ui.MenuItem{undo, history}, r.systemMenu()...)
 	}
 	create := p.newItems()
 	items := []ui.MenuItem{
 		undo,
+		history,
 		{Separator: true},
 		{Label: "&New", Disabled: create == nil, Sub: create},
 		{Label: "&Find", Do: func() { p.find = true }},
