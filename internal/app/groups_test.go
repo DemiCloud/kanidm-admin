@@ -107,7 +107,7 @@ func TestSavePolicy(t *testing.T) {
 				}
 				time.Sleep(10 * time.Millisecond)
 			}
-			root.savePolicy("test", e, want)
+			root.savePolicy("test", e, want, nil)
 			for end := time.Now().Add(5 * time.Second); len(root.history) == 0; s.Frame() {
 				if time.Now().After(end) {
 					t.Fatalf("never saved:\n%s", s.Dump())

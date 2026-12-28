@@ -205,7 +205,18 @@ func (g *groupDialog) saveDetails() {
 	apply := func() {
 		if changed || extend {
 			id := e.Get("uuid")
-			g.r.record(g.cluster, "Save "+e.Get("name"), attrsChange(kanidm.Group, id, slices.Sorted(maps.Keys(want)), func(ctx context.Context, c *kanidm.Client) error {
+			sent, values := []string{}, kanidm.Attrs{}
+			for _, n := range slices.Sorted(maps.Keys(want)) {
+				if want[n] != e.Get(n) {
+					sent, values[n] = append(sent, n), attrValues(want[n])
+				}
+			}
+			if extend {
+				sent, values["gidnumber"] = append(sent, "gidnumber"), attrValues(g.gid.val())
+			}
+			k := entryCheck(g.cluster, kanidm.Group, e, sent, values)
+			k.stale = g.revert
+			write := g.r.guard(k, func(ctx context.Context, c *kanidm.Client) error {
 				if err := setAttrs(ctx, c, e, want); err != nil || !extend {
 					return err
 				}
@@ -214,7 +225,8 @@ func (g *groupDialog) saveDetails() {
 					return partly([]string{"details"}, []string{"POSIX"}, err)
 				}
 				return err
-			}), nil)
+			})
+			g.r.record(g.cluster, "Save "+e.Get("name"), attrsChange(kanidm.Group, id, slices.Sorted(maps.Keys(want)), write), nil)
 		}
 		switch {
 		case !on && isPosix(e):
@@ -238,5 +250,17 @@ func (g *groupDialog) savePolicy() {
 	for i, a := range policy {
 		want[a.attr] = g.policy[i].val()
 	}
-	g.r.savePolicy(g.cluster, g.entry, want)
+	g.r.savePolicy(g.cluster, g.entry, want, g.revert)
+}
+
+// revert puts the fields of attributes changed elsewhere back to what was loaded.
+func (g *groupDialog) revert(names []string) {
+	fields := map[string]*input{"name": g.name, "description": g.desc, "mail": g.mail, managedBy: g.manager, "gidnumber": g.gid}
+	for i, a := range policy {
+		fields[a.attr] = g.policy[i]
+	}
+	revert(names, g.entry, fields)
+	if slices.Contains(names, "gidnumber") {
+		g.posix.sw.On = isPosix(g.entry)
+	}
 }

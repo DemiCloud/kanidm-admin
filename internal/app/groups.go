@@ -146,7 +146,7 @@ var policy = []struct {
 		"LDAP accepts the main password if no Unix password is set."},
 }
 
-func (r *Root) savePolicy(cluster string, e kanidm.Entry, want map[string]string) {
+func (r *Root) savePolicy(cluster string, e kanidm.Entry, want map[string]string, stale func([]string)) {
 	id, set := e.Get("uuid"), false
 	for n, v := range want {
 		set = set || v != e.Get(n)
@@ -156,7 +156,15 @@ func (r *Root) savePolicy(cluster string, e kanidm.Entry, want map[string]string
 		return
 	}
 	enable := !slices.Contains(e.Attrs["class"], "account_policy")
-	r.record(cluster, "Set account policy", attrsChange(kanidm.Group, id, slices.Sorted(maps.Keys(want)), func(ctx context.Context, c *kanidm.Client) error {
+	sent, values := []string{}, kanidm.Attrs{}
+	for _, n := range slices.Sorted(maps.Keys(want)) {
+		if want[n] != e.Get(n) {
+			sent, values[n] = append(sent, n), attrValues(want[n])
+		}
+	}
+	k := entryCheck(cluster, kanidm.Group, e, sent, values)
+	k.stale = stale
+	write := r.guard(k, func(ctx context.Context, c *kanidm.Client) error {
 		if enable {
 			if err := c.AddAttr(ctx, kanidm.Group, id, "class", "account_policy"); err != nil {
 				return err
@@ -167,7 +175,8 @@ func (r *Root) savePolicy(cluster string, e kanidm.Entry, want map[string]string
 			return fmt.Errorf("account policy was enabled\n%w", err)
 		}
 		return err
-	}), nil)
+	})
+	r.record(cluster, "Set account policy", attrsChange(kanidm.Group, id, slices.Sorted(maps.Keys(want)), write), nil)
 }
 
 // tree shows which groups contain which. A member of several groups appears

@@ -94,7 +94,10 @@ func TestPages(t *testing.T) {
 			joined = append(joined, r.URL.Path+" "+string(b))
 			mu.Unlock()
 		}
-		body := answers[r.URL.Path]
+		body, ok := answers[r.URL.Path]
+		if !ok && r.Method == http.MethodGet {
+			body = attrFrom(answers, r.URL.Path)
+		}
 		mu.Lock()
 		if unixRemoved != "" && r.URL.Path == "/v1/person" {
 			body = strings.Replace(body, `"gidnumber":["70001"],"loginshell":["/bin/zsh"]`, `"loginshell":[]`, 1)

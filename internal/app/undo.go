@@ -49,6 +49,7 @@ func (r *Root) record(cluster, what string, do reversible, done func()) {
 // forgetHistory drops what could be undone on a cluster, whose name may from
 // now on stand for another server.
 func (r *Root) forgetHistory(cluster string) {
+	r.own.forget(cluster)
 	r.history = slices.DeleteFunc(r.history, func(c *change) bool { return c.cluster == cluster })
 }
 

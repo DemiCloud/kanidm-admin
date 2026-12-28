@@ -69,10 +69,12 @@ func (r *Root) editApplication(cluster string, e kanidm.Entry) {
 				r.app.Toast("Nothing to save")
 				return ""
 			}
-			r.record(cluster, "Save "+was, attrsChange(kanidm.ServiceAccount, uuid, slices.Sorted(maps.Keys(patch)),
-				func(ctx context.Context, c *kanidm.Client) error {
+			names := slices.Sorted(maps.Keys(patch))
+			k := listCheck(cluster, e, names, patch, (*kanidm.Client).Applications)
+			r.record(cluster, "Save "+was, attrsChange(kanidm.ServiceAccount, uuid, names,
+				r.guard(k, func(ctx context.Context, c *kanidm.Client) error {
 					return c.Patch(ctx, kanidm.ServiceAccount, uuid, patch)
-				}), nil)
+				})), nil)
 			return ""
 		}, name, display, group)
 	})

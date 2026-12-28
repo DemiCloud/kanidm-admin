@@ -377,6 +377,19 @@ func (d *accountDialog) save() {
 			}
 			return err
 		}
+		sent, want := slices.Concat(names, single), maps.Clone(patch)
+		for n, v := range set {
+			want[n] = attrValues(v)
+		}
+		if extend {
+			sent, want["gidnumber"] = append(sent, "gidnumber"), attrValues(d.gid.val())
+			if shell != "" {
+				sent, want["loginshell"] = append(sent, "loginshell"), attrValues(shell)
+			}
+		}
+		k := entryCheck(cluster, kind, e, sent, want)
+		k.stale = d.revert
+		write = r.guard(k, write)
 		switch undoable := slices.Concat(names, single); {
 		case len(undoable) > 0:
 			r.record(cluster, what, attrsChange(kind, id, undoable, write), nil)
@@ -412,5 +425,16 @@ func (d *accountDialog) save() {
 		r.app.Confirm(title, msg, label, ok)
 	default:
 		apply()
+	}
+}
+
+// revert puts the fields of attributes changed elsewhere back to what was loaded.
+func (d *accountDialog) revert(names []string) {
+	revert(names, d.entry, map[string]*input{
+		"name": d.name, "displayname": d.display, "mail": d.mail, d.otherAttr(): d.other,
+		"account_valid_from": d.from, "account_expire": d.expires, "gidnumber": d.gid, "loginshell": d.shell,
+	})
+	if slices.Contains(names, "gidnumber") {
+		d.posix.sw.On = isPosix(d.entry)
 	}
 }

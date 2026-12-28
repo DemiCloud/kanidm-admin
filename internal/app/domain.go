@@ -155,14 +155,35 @@ func (d *domainDialog) save() {
 	case !positive(d.max.val()):
 		d.r.app.Alert("Domain settings", "The LDAP query limit is a number, or empty for the default.")
 	default:
-		d.r.run(d.cluster, "Save domain settings", true, func(ctx context.Context, c *kanidm.Client) error {
+		names := slices.Sorted(maps.Keys(changes))
+		d.r.run(d.cluster, "Save domain settings", true, d.r.guard(d.check(names, changes), func(ctx context.Context, c *kanidm.Client) error {
 			for _, attr := range slices.Sorted(maps.Keys(changes)) {
 				if err := c.SetDomainAttr(ctx, attr, changes[attr]...); err != nil {
 					return fmt.Errorf("%s: %w", attr, err)
 				}
 			}
 			return nil
-		}, d.load)
+		}), d.load)
+	}
+}
+
+// check is the check of a save that replaces the named settings.
+func (d *domainDialog) check(names []string, want kanidm.Attrs) check {
+	return check{cluster: d.cluster, object: "domain", loaded: only(d.entry, names), want: want,
+		read: func(ctx context.Context, c *kanidm.Client) (kanidm.Attrs, error) {
+			got, _, err := c.Domain(ctx)
+			return only(got, names), err
+		},
+		stale: d.revert}
+}
+
+// revert puts the fields of settings changed elsewhere back to what was loaded.
+func (d *domainDialog) revert(names []string) {
+	revert(names, d.entry, d.fields())
+	for i, s := range domainSwitches {
+		if slices.Contains(names, s.attr) {
+			d.switches[i].sw.On = isOn(d.entry, s.attr, s.unset)
+		}
 	}
 }
 
@@ -173,6 +194,7 @@ func (d *domainDialog) upload() {
 		return
 	}
 	d.image.note = ""
+	k := d.check([]string{"image"}, nil)
 	var size string // set if the image was resized
 	d.r.run(d.cluster, "Upload image", true, func(ctx context.Context, c *kanidm.Client) error {
 		file, data, err := loadImage(ctx, from)
@@ -183,7 +205,9 @@ func (d *domainDialog) upload() {
 		if err != nil {
 			return err
 		}
-		return c.SetDomainImage(ctx, file, data)
+		return d.r.guard(k, func(ctx context.Context, c *kanidm.Client) error {
+			return c.SetDomainImage(ctx, file, data)
+		})(ctx, c)
 	}, func() {
 		d.src.set("")
 		d.r.app.Toast(uploaded(size))
@@ -193,9 +217,9 @@ func (d *domainDialog) upload() {
 
 func (d *domainDialog) removeImage() {
 	d.r.app.ConfirmDanger("Remove image", "Remove the domain image on "+d.cluster+"? It cannot be undone.", "Remove", func() {
-		d.r.run(d.cluster, "Remove image", true, func(ctx context.Context, c *kanidm.Client) error {
+		d.r.run(d.cluster, "Remove image", true, d.r.guard(d.check([]string{"image"}, nil), func(ctx context.Context, c *kanidm.Client) error {
 			return c.DeleteDomainImage(ctx)
-		}, d.load)
+		}), d.load)
 	})
 }
 

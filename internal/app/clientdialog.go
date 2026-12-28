@@ -189,9 +189,22 @@ func (d *clientDialog) save() {
 	case !positive(d.refresh.val()):
 		r.app.Alert("Save "+name, "The refresh token lifetime is a number of seconds, or empty for the default.")
 	default:
-		r.record(d.cluster, "Save "+name, attrsChange(kanidm.OAuth2, e.Get("uuid"), slices.Sorted(maps.Keys(patch)), func(ctx context.Context, c *kanidm.Client) error {
+		names := slices.Sorted(maps.Keys(patch))
+		k := entryCheck(d.cluster, kanidm.OAuth2, e, names, patch)
+		k.stale = d.revert
+		r.record(d.cluster, "Save "+name, attrsChange(kanidm.OAuth2, e.Get("uuid"), names, r.guard(k, func(ctx context.Context, c *kanidm.Client) error {
 			return c.Patch(ctx, kanidm.OAuth2, name, patch)
-		}), nil)
+		})), nil)
+	}
+}
+
+// revert puts the fields of attributes changed elsewhere back to what was loaded.
+func (d *clientDialog) revert(names []string) {
+	revert(names, d.entry, map[string]*input{"name": d.name, "displayname": d.display, "oauth2_rs_origin_landing": d.landing, refreshAttr: d.refresh})
+	for i, s := range clientSettings(d.entry) {
+		if slices.Contains(names, s.attr) {
+			d.settings[i].sw.On = s.on(d.entry)
+		}
 	}
 }
 
@@ -242,6 +255,7 @@ func (d *clientDialog) upload() {
 		return
 	}
 	d.image.note = ""
+	k := entryCheck(d.cluster, kanidm.OAuth2, d.entry, []string{"image"}, nil)
 	var size string // set if the image was resized
 	d.r.run(d.cluster, "Upload image", true, func(ctx context.Context, c *kanidm.Client) error {
 		file, data, err := loadImage(ctx, from)
@@ -252,7 +266,9 @@ func (d *clientDialog) upload() {
 		if err != nil {
 			return err
 		}
-		return c.SetImage(ctx, name, file, data)
+		return d.r.guard(k, func(ctx context.Context, c *kanidm.Client) error {
+			return c.SetImage(ctx, name, file, data)
+		})(ctx, c)
 	}, func() {
 		d.src.set("")
 		d.r.app.Toast(uploaded(size))

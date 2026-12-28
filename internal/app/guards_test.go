@@ -190,6 +190,10 @@ func TestGroupRenameAsks(t *testing.T) {
 			w.Write([]byte("null"))
 			return
 		}
+		if strings.HasSuffix(r.URL.Path, "/_attr/name") {
+			w.Write([]byte(`["crew"]`))
+			return
+		}
 		w.Write([]byte("[]"))
 	})
 	wrote := func() []string {

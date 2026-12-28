@@ -1,9 +1,11 @@
 package app
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,6 +35,20 @@ func TestSaveCell(t *testing.T) {
 					return
 				case "/v1/self":
 					w.Write([]byte(`{"youare":{"attrs":{"uuid":["u0"],"spn":["admin@idm.example.com"]}}}`))
+					return
+				}
+				// A save reads what it replaces before it writes.
+				lists := map[string]string{
+					"/v1/person": `[{"attrs":{"uuid":["p1"],"name":["alice"],"gidnumber":["70000"],"loginshell":["/bin/bash"]}}]`,
+					"/v1/oauth2": `[{"attrs":{"uuid":["c1"],"name":["wiki"]}}]`,
+				}
+				switch list, ok := lists[r.URL.Path]; {
+				case r.Method != http.MethodGet:
+				case ok:
+					w.Write([]byte(list))
+					return
+				default:
+					w.Write([]byte(attrFrom(lists, r.URL.Path)))
 					return
 				}
 				if r.Method != http.MethodGet {
@@ -81,4 +97,21 @@ func TestSaveCell(t *testing.T) {
 			}
 		})
 	}
+}
+
+// attrFrom answers the read of one attribute from a fake's lists of entries.
+func attrFrom(lists map[string]string, path string) string {
+	p := strings.Split(path, "/") // "", v1, kind, id, _attr, name
+	if len(p) != 6 || p[4] != "_attr" {
+		return ""
+	}
+	var all []kanidm.Entry
+	_ = json.Unmarshal([]byte(lists["/v1/"+p[2]]), &all)
+	for _, e := range all {
+		if e.Get("uuid") == p[3] || e.Get("name") == p[3] {
+			b, _ := json.Marshal(e.Attrs[p[5]])
+			return string(b)
+		}
+	}
+	return "null"
 }

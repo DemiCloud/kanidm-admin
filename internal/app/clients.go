@@ -77,6 +77,10 @@ func clientEntry(ctx context.Context, c *kanidm.Client, uuid string) (kanidm.Ent
 	all, err := c.OAuth2Clients(ctx)
 	for _, e := range all {
 		if e.Get("uuid") == uuid {
+			// Named as the list page names it, or a save sees a change.
+			if e.Get("name") == "" {
+				e.Attrs["name"] = e.Attrs["oauth2_rs_name"]
+			}
 			return e, nil
 		}
 	}
@@ -137,12 +141,26 @@ func (r *Root) scopeMaps(cluster string, e kanidm.Entry, sup bool) *manager {
 		return tags("Scopes", "pick or type", knownScopes).help("Scopes the application may request. OpenID Connect requires openid.")
 	}
 	// Setting a group\x27s map replaces it, so an edit needs no removal first.
-	save := func(g string, s []string) {
-		r.record(cluster, "Set scope map", scopeMapChange(uuid, g, sup, func(ctx context.Context, c *kanidm.Client) error {
+	// loaded is the group's scopes when the form opened.
+	save := func(g string, s, loaded []string) {
+		short, _, _ := strings.Cut(g, "@")
+		k := check{cluster: cluster, object: uuid + "/" + short,
+			loaded: kanidm.Attrs{a: loaded}, want: kanidm.Attrs{a: s},
+			read: func(ctx context.Context, c *kanidm.Client) (kanidm.Attrs, error) {
+				got, err := clientEntry(ctx, c, uuid)
+				var now []item
+				for _, v := range got.Attrs[a] {
+					group, scopes := parseScopeMap(v)
+					now = append(now, item{group, []string{group, scopes}})
+				}
+				return kanidm.Attrs{a: groupScopes(now, g)}, err
+			}}
+		r.record(cluster, "Set scope map", scopeMapChange(uuid, g, sup, r.guard(k, func(ctx context.Context, c *kanidm.Client) error {
 			return c.SetScopeMap(ctx, name, g, sup, s)
-		}), nil)
+		})), nil)
 	}
-	m := r.newManager(cluster, "Add Scope Map", []ui.Column{{Title: "Group", Width: 260}, {Title: "Scopes", Width: 360}},
+	var m *manager
+	m = r.newManager(cluster, "Add Scope Map", []ui.Column{{Title: "Group", Width: 260}, {Title: "Scopes", Width: 360}},
 		func(ctx context.Context, c *kanidm.Client) ([]item, error) {
 			got, err := clientEntry(ctx, c, uuid)
 			var out []item
@@ -156,12 +174,13 @@ func (r *Root) scopeMaps(cluster string, e kanidm.Entry, sup bool) *manager {
 			r.withGroups(cluster, func(groups []string) {
 				group := groupPick(groups).help("Group granted the scopes.")
 				scopes := scopesInput()
+				listed := slices.Clone(m.items)
 				r.form("Set a scope map", "Save", func() string {
 					g, s := group.val(), scopes.multi.Values()
 					if g == "" || len(s) == 0 {
 						return "Group and scopes are required."
 					}
-					save(g, s)
+					save(g, s, groupScopes(listed, g))
 					return ""
 				}, group, scopes)
 			})
@@ -175,17 +194,14 @@ func (r *Root) scopeMaps(cluster string, e kanidm.Entry, sup bool) *manager {
 		})
 	m.onEdit(func(group string) {
 		scopes := scopesInput()
-		for _, it := range m.items {
-			if it.key == group {
-				scopes.multi.SetValues(splitList(it.cols[1]))
-			}
-		}
+		loaded := groupScopes(m.items, group)
+		scopes.multi.SetValues(loaded)
 		r.form("Scope map for "+group, "Save", func() string {
 			s := scopes.multi.Values()
 			if len(s) == 0 {
 				return "Scopes are required."
 			}
-			save(group, s)
+			save(group, s, loaded)
 			return ""
 		}, scopes)
 	})
@@ -214,4 +230,20 @@ func (r *Root) resetSecret(cluster string, e kanidm.Entry) {
 			return c.ResetBasicSecret(ctx, name)
 		}, func() { r.showSecret(cluster, e) })
 	})
+}
+
+// sameGroup reports whether a listed group, by SPN, is the one given by SPN or name.
+func sameGroup(listed, group string) bool {
+	short, _, _ := strings.Cut(listed, "@")
+	return listed == group || short == group
+}
+
+// groupScopes is a group's scopes among listed scope maps.
+func groupScopes(maps []item, group string) []string {
+	for _, it := range maps {
+		if sameGroup(it.cols[0], group) {
+			return splitList(it.cols[1])
+		}
+	}
+	return nil
 }

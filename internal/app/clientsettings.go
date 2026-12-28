@@ -135,15 +135,17 @@ func (r *Root) claimMaps(cluster string, e kanidm.Entry) *manager {
 		return choice("Join values as", value, []string{"array", "csv", "ssv"}).help("JSON array, comma-separated (csv) or space-separated (ssv). Applies to the whole claim.")
 	}
 	// Setting a group's values replaces them, so an edit needs no removal first.
-	save := func(claim, group string, values []string, join string) {
-		r.record(cluster, "Set claim map", claimMapChange(uuid, claim, group, func(ctx context.Context, c *kanidm.Client) error {
+	save := func(claim, group string, values []string, join string, listed []item) {
+		k := claimCheck(cluster, uuid, claim, group, values, join, listed)
+		r.record(cluster, "Set claim map", claimMapChange(uuid, claim, group, r.guard(k, func(ctx context.Context, c *kanidm.Client) error {
 			if err := c.SetClaimMap(ctx, name, claim, group, values); err != nil || join == "" {
 				return err
 			}
 			return c.SetClaimJoin(ctx, name, claim, join)
-		}), nil)
+		})), nil)
 	}
-	m := r.newManager(cluster, "Add Claim Map", columns,
+	var m *manager
+	m = r.newManager(cluster, "Add Claim Map", columns,
 		func(ctx context.Context, c *kanidm.Client) ([]item, error) {
 			got, err := clientEntry(ctx, c, uuid)
 			var out []item
@@ -160,12 +162,13 @@ func (r *Root) claimMaps(cluster string, e kanidm.Entry) *manager {
 				group := groupPick(groups).help("Group that receives the claim.")
 				values := text("Values", "", "reader writer").help("Claim values, separated by spaces or commas.")
 				join := joinInput("")
+				listed := slices.Clone(m.items)
 				r.form("Set a claim map", "Save", func() string {
 					cl, g, v := claim.val(), group.val(), values.list()
 					if cl == "" || g == "" || len(v) == 0 {
 						return "Claim, group and values are required."
 					}
-					save(cl, g, v, join.val())
+					save(cl, g, v, join.val(), listed)
 					return ""
 				}, claim, group, values, join)
 			})
@@ -183,7 +186,8 @@ func (r *Root) claimMaps(cluster string, e kanidm.Entry) *manager {
 		// Chips, so that a value holding spaces stays one value.
 		values := tags("Values", "type a value", nil).help("Claim values for this group.")
 		join := joinInput("")
-		for _, it := range m.items {
+		listed := slices.Clone(m.items)
+		for _, it := range listed {
 			if it.key == key {
 				values.multi.SetValues(strings.Split(it.cols[2], ", "))
 				join = joinInput(it.cols[3])
@@ -194,7 +198,7 @@ func (r *Root) claimMaps(cluster string, e kanidm.Entry) *manager {
 			if len(v) == 0 {
 				return "Values are required."
 			}
-			save(claim, group, v, join.val())
+			save(claim, group, v, join.val(), listed)
 			return ""
 		}, values, join)
 	})
@@ -271,9 +275,48 @@ func loadImage(ctx context.Context, from string) (name string, data []byte, err 
 
 func (r *Root) removeImage(cluster string, e kanidm.Entry) {
 	name := e.Get("name")
+	k := entryCheck(cluster, kanidm.OAuth2, e, []string{"image"}, nil)
 	r.app.ConfirmDanger("Remove image", "Remove the image of "+name+" on "+cluster+"? It cannot be undone.", "Remove", func() {
-		r.run(cluster, "Remove image", true, func(ctx context.Context, c *kanidm.Client) error {
+		r.run(cluster, "Remove image", true, r.guard(k, func(ctx context.Context, c *kanidm.Client) error {
 			return c.DeleteImage(ctx, name)
-		}, func() { r.app.Toast("Image removed") })
+		}), func() { r.app.Toast("Image removed") })
 	})
+}
+
+// claimCheck is the check of setting a group's values of a claim, and the
+// claim's join if one is sent, against the maps that were listed.
+func claimCheck(cluster, uuid, claim, group string, values []string, join string, listed []item) check {
+	// attrs picks the two out of the maps, in the form the list shows them.
+	attrs := func(maps []item) kanidm.Attrs {
+		out := kanidm.Attrs{}
+		for _, it := range maps {
+			if it.cols[0] != claim {
+				continue
+			}
+			if sameGroup(it.cols[1], group) {
+				out["values"] = strings.Split(it.cols[2], ", ")
+			}
+			if join != "" { // one join for the whole claim
+				out["join"] = []string{it.cols[3]}
+			}
+		}
+		return out
+	}
+	want := kanidm.Attrs{"values": strings.Split(strings.Join(values, ", "), ", ")}
+	loaded := kanidm.Attrs{"values": attrs(listed)["values"]}
+	if join != "" {
+		want["join"], loaded["join"] = []string{join}, attrs(listed)["join"]
+	}
+	short, _, _ := strings.Cut(group, "@")
+	return check{cluster: cluster, object: uuid + "/" + claim + "/" + short, loaded: loaded, want: want,
+		read: func(ctx context.Context, c *kanidm.Client) (kanidm.Attrs, error) {
+			got, err := clientEntry(ctx, c, uuid)
+			var now []item
+			for _, v := range got.Attrs[claimMapAttr] {
+				if m, ok := parseClaimMap(v); ok {
+					now = append(now, item{cols: []string{m.claim, m.group, strings.Join(m.values, ", "), m.join}})
+				}
+			}
+			return attrs(now), err
+		}}
 }

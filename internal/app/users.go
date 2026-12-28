@@ -240,9 +240,10 @@ func (r *Root) saveCell(cluster string, e kanidm.Entry, name, v string) {
 				warn = " It cannot be disabled again."
 			}
 			r.app.ConfirmDanger("Enable POSIX", "Enable POSIX for "+e.Get("name")+" on "+cluster+"?"+warn, "Enable", func() {
-				r.run(cluster, what, true, func(ctx context.Context, c *kanidm.Client) error {
+				k := entryCheck(cluster, kind, e, []string{"gidnumber"}, nil)
+				r.run(cluster, what, true, r.guard(k, func(ctx context.Context, c *kanidm.Client) error {
 					return c.UnixExtend(ctx, kind, id, nil, "")
-				}, nil)
+				}), nil)
 			})
 		}
 		return
@@ -270,6 +271,13 @@ func (r *Root) saveCell(cluster string, e kanidm.Entry, name, v string) {
 			}
 			return c.Patch(ctx, kind, id, kanidm.Attrs{name: values(e, name, v)})
 		}
+		names := []string{name}
+		if name == "loginshell" && v != "" {
+			names = append(names, "gidnumber") // sent again
+		}
+		want := only(e, names)
+		want[name] = values(e, name, v)
+		put = r.guard(entryCheck(cluster, kind, e, names, want), put)
 		if name == "gidnumber" || name == "loginshell" {
 			r.run(cluster, what, true, put, nil)
 			return

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 
@@ -218,7 +219,13 @@ func (d *syncDialog) save() {
 		d.r.app.Toast("Nothing to save")
 		return
 	}
-	d.r.run(d.cluster, "Save "+name, true, func(ctx context.Context, c *kanidm.Client) error {
+	names, values := slices.Sorted(maps.Keys(changed)), maps.Clone(changed)
+	if yield {
+		names, values[kanidm.SyncYield] = append(names, kanidm.SyncYield), want
+	}
+	k := listCheck(d.cluster, d.entry, names, values, (*kanidm.Client).SyncAccounts)
+	k.stale = d.revert
+	d.r.run(d.cluster, "Save "+name, true, d.r.guard(k, func(ctx context.Context, c *kanidm.Client) error {
 		if len(changed) > 0 {
 			if err := c.Patch(ctx, kanidm.SyncAccount, uuid, changed); err != nil {
 				return err
@@ -228,7 +235,15 @@ func (d *syncDialog) save() {
 			return c.SetSyncYield(ctx, uuid, want)
 		}
 		return nil
-	}, nil)
+	}), nil)
+}
+
+// revert puts the fields of attributes changed elsewhere back to what was loaded.
+func (d *syncDialog) revert(names []string) {
+	revert(names, d.entry, d.fields())
+	if slices.Contains(names, kanidm.SyncYield) {
+		d.yield.set(yielded(d.entry))
+	}
 }
 
 // fields are the single-valued attributes the dialog edits.
