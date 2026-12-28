@@ -283,7 +283,7 @@ func (r *Root) saveCell(cluster string, e kanidm.Entry, name, v string) {
 			r.run(cluster, what, true, put, nil)
 			return
 		}
-		r.record(cluster, what, attrsChange(kind, id, []string{name}, put), nil)
+		r.record(cluster, what, attrsChange(kind, e.Get("uuid"), []string{name}, put), nil)
 	}
 	if name != "name" {
 		save()
@@ -405,7 +405,12 @@ func (r *Root) addToGroup(cluster string, e kanidm.Entry) {
 		slices.Sort(names)
 		groups := &ui.MultiCombo{Items: names, Placeholder: "type to filter"}
 		r.form("Add "+e.Get("name")+" to groups", "Add", func() string {
-			chosen := groups.Values()
+			var chosen []kanidm.Entry
+			for _, n := range groups.Values() {
+				if i := slices.IndexFunc(all, func(g kanidm.Entry) bool { return g.Get("name") == n }); i >= 0 {
+					chosen = append(chosen, all[i])
+				}
+			}
 			if len(chosen) == 0 {
 				return "Choose a group."
 			}
@@ -417,12 +422,12 @@ func (r *Root) addToGroup(cluster string, e kanidm.Entry) {
 
 // joinGroups adds the entry to the groups, one change each so that each can be
 // undone. The first that fails stops the rest.
-func (r *Root) joinGroups(cluster, uuid string, groups []string) {
+func (r *Root) joinGroups(cluster, uuid string, groups []kanidm.Entry) {
 	if len(groups) == 0 {
 		return
 	}
-	g := groups[0]
-	r.record(cluster, "Add to "+g, attrsChange(kanidm.Group, g, []string{"member"}, func(ctx context.Context, c *kanidm.Client) error {
+	g := groups[0].Get("uuid")
+	r.record(cluster, "Add to "+groups[0].Get("name"), attrsChange(kanidm.Group, g, []string{"member"}, func(ctx context.Context, c *kanidm.Client) error {
 		return c.AddAttr(ctx, kanidm.Group, g, "member", uuid)
 	}), func() { r.joinGroups(cluster, uuid, groups[1:]) })
 }
@@ -707,7 +712,7 @@ func (r *Root) deleteEntry(cluster string, e kanidm.Entry) {
 		if kind == kanidm.OAuth2 {
 			id = name // this API addresses clients by name
 		}
-		r.record(cluster, "Delete "+name, deletion(e.Get("uuid"), func(ctx context.Context, c *kanidm.Client) error {
+		r.record(cluster, "Delete "+name, deletion(kind, e.Get("uuid"), func(ctx context.Context, c *kanidm.Client) error {
 			return c.Delete(ctx, kind, id)
 		}), nil)
 	})

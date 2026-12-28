@@ -82,11 +82,18 @@ func addCertificate(person, text string) reversible {
 		}
 		after, err := c.Certificates(ctx, person)
 		if err != nil {
-			return nil, nil // added, only not undoable
+			return nil, errNoUndo
 		}
 		for _, n := range after {
 			if !slices.ContainsFunc(before, func(o kanidm.ClientCertificate) bool { return o.UUID == n.UUID }) {
-				return func(ctx context.Context, c *kanidm.Client) error { return c.RemoveCertificate(ctx, n.UUID) }, nil
+				return func(ctx context.Context, c *kanidm.Client) error {
+					now, err := c.Certificates(ctx, person)
+					there := slices.ContainsFunc(now, func(o kanidm.ClientCertificate) bool { return o.UUID == n.UUID })
+					if err != nil || !there {
+						return err
+					}
+					return c.RemoveCertificate(ctx, n.UUID)
+				}, nil
 			}
 		}
 		return nil, nil
@@ -106,9 +113,16 @@ func removeCertificate(person, uuid string) reversible {
 		}
 		i := slices.IndexFunc(all, func(o kanidm.ClientCertificate) bool { return o.UUID == uuid })
 		if i < 0 {
-			return nil, nil
+			return nil, errNoUndo
 		}
-		return func(ctx context.Context, c *kanidm.Client) error { return c.AddCertificate(ctx, person, all[i].PEM) }, nil
+		return func(ctx context.Context, c *kanidm.Client) error {
+			now, err := c.Certificates(ctx, person)
+			there := slices.ContainsFunc(now, func(o kanidm.ClientCertificate) bool { return o.PEM == all[i].PEM })
+			if err != nil || there {
+				return err
+			}
+			return c.AddCertificate(ctx, person, all[i].PEM)
+		}, nil
 	}
 }
 

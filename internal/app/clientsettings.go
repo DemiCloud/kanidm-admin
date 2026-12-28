@@ -95,7 +95,7 @@ func claimMapChange(uuid, claim, group string, write call) reversible {
 		Join   string
 		Values []string
 	}
-	return valueChange(func(ctx context.Context, c *kanidm.Client) (string, error) {
+	return groupValueChange(group, func(ctx context.Context, c *kanidm.Client, group string) (string, error) {
 		e, err := clientEntry(ctx, c, uuid)
 		for _, v := range e.Attrs[claimMapAttr] {
 			m, ok := parseClaimMap(v)
@@ -106,7 +106,7 @@ func claimMapChange(uuid, claim, group string, write call) reversible {
 			}
 		}
 		return "", err
-	}, func(ctx context.Context, c *kanidm.Client, was string) error {
+	}, func(ctx context.Context, c *kanidm.Client, group, was string) error {
 		_, rs, err := attrsOf(ctx, c, kanidm.OAuth2, uuid, nil) // it may have been renamed
 		if err != nil {
 			return err
@@ -125,6 +125,10 @@ func claimMapChange(uuid, claim, group string, write call) reversible {
 			return err
 		}
 		return c.SetClaimJoin(ctx, rs, claim, s.Join)
+	}, func(now, old string) bool { // the values went back, the join did not
+		var n, o saved
+		return json.Unmarshal([]byte(now), &n) == nil && json.Unmarshal([]byte(old), &o) == nil &&
+			slices.Equal(n.Values, o.Values)
 	}, write)
 }
 

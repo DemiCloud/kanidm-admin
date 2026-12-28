@@ -231,6 +231,14 @@ func TestUndoMapsAfterRename(t *testing.T) {
 	name, join, values, scopes := "wiki", ";", []string{"team lead", "writer"}, []string{"openid"}
 	var writes []string
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/v1/group/") {
+			v := "g1"
+			if strings.HasSuffix(r.URL.Path, "/name") {
+				v = "team"
+			}
+			json.NewEncoder(w).Encode([]string{v})
+			return
+		}
 		if r.Method == http.MethodGet {
 			json.NewEncoder(w).Encode([]kanidm.Entry{{Attrs: kanidm.Attrs{
 				"uuid": {"c1"}, "name": {name},

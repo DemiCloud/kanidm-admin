@@ -56,6 +56,14 @@ func (c *Client) Patch(ctx context.Context, kind, id string, attrs Attrs) error 
 	return c.send(ctx, http.MethodPatch, Entry{attrs}, kind, id)
 }
 
+// Entry returns one person, service account or group, which is empty when there
+// is none.
+func (c *Client) Entry(ctx context.Context, kind, id string) (Entry, error) {
+	var out Entry
+	err := c.do(ctx, http.MethodGet, apiPath(kind, id), nil, &out)
+	return out, err
+}
+
 // Attr returns the values of one attribute.
 func (c *Client) Attr(ctx context.Context, kind, id, attr string) ([]string, error) {
 	var out []string

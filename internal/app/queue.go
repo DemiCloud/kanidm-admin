@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -79,13 +80,30 @@ func (r *Root) sendTestMessage(cluster string, e kanidm.Entry) {
 	})
 }
 
-// setFeature switches a feature and returns the call that switches it back.
+// setFeature switches a feature and returns the call that switches it back,
+// unless it is no longer as set here.
 func setFeature(id string, on bool) reversible {
 	return func(ctx context.Context, c *kanidm.Client) (call, error) {
 		if err := c.SetFeature(ctx, id, on); err != nil {
 			return nil, err
 		}
-		return func(ctx context.Context, c *kanidm.Client) error { return c.SetFeature(ctx, id, !on) }, nil
+		tried := false
+		return func(ctx context.Context, c *kanidm.Client) error {
+			all, _, err := c.Features(ctx)
+			i := slices.IndexFunc(all, func(f kanidm.Feature) bool { return f.ID == id })
+			switch {
+			case err != nil:
+				return err
+			case i < 0:
+				return errors.New("the feature is not visible; nothing was undone")
+			case all[i].Enabled != on && tried:
+				return nil // an earlier attempt arrived
+			case all[i].Enabled != on:
+				return errChangedSince
+			}
+			tried = true
+			return c.SetFeature(ctx, id, !on)
+		}, nil
 	}
 }
 

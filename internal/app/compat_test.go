@@ -10,8 +10,11 @@ import (
 	"errors"
 	"image"
 	"image/png"
+	"maps"
 	"net/url"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -264,13 +267,120 @@ func TestCompatUndo(t *testing.T) {
 
 	// deletes come back from the recycle bin
 	for _, d := range []struct{ kind, uuid, id string }{{kanidm.Person, carol, carol}, {kanidm.Group, crew, crew}, {kanidm.OAuth2, notes, "notes"}} {
-		gone := do("delete "+d.kind, c, deletion(d.uuid, func(ctx context.Context, c *kanidm.Client) error {
+		gone := do("delete "+d.kind, c, deletion(d.kind, d.uuid, func(ctx context.Context, c *kanidm.Client) error {
 			return c.Delete(ctx, d.kind, d.id)
 		}))
 		undo("delete "+d.kind, admin, gone)
 	}
 	client("name", "notes")
 	undo("create client", c, created)
+}
+
+// TestCompatUndoCreate checks that the server changes nothing by itself in a
+// new entry that would stop undoing its creation.
+func TestCompatUndoCreate(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c := compatSignIn(t, ctx, "idm_admin", "KANIDM_COMPAT_PASSWORD_FILE")
+	admin := compatSignIn(t, ctx, "admin", "KANIDM_COMPAT_ADMIN_PASSWORD_FILE")
+	// Longer than the server takes to run what it defers.
+	const settle = 3 * time.Second
+
+	entry := func(kind string, attrs kanidm.Attrs) func(string) call {
+		return func(name string) call {
+			return func(ctx context.Context, c *kanidm.Client) error {
+				in := kanidm.Attrs{"name": {name}}
+				maps.Copy(in, attrs)
+				return c.Create(ctx, kind, in)
+			}
+		}
+	}
+	tests := []struct {
+		kind   string
+		create func(name string) call
+		attr   string // edited, then undone
+	}{
+		{kanidm.Person, entry(kanidm.Person, kanidm.Attrs{"displayname": {"Frank"}}), "displayname"},
+		{kanidm.ServiceAccount, entry(kanidm.ServiceAccount, kanidm.Attrs{"displayname": {"Job"}, "entry_managed_by": {"idm_admins"}}), "displayname"},
+		{kanidm.Group, entry(kanidm.Group, nil), "description"},
+		{kanidm.OAuth2, func(name string) call {
+			return func(ctx context.Context, c *kanidm.Client) error {
+				return c.CreateOAuth2(ctx, false, kanidm.Attrs{
+					"name": {name}, "displayname": {"Board"},
+					"oauth2_rs_origin_landing": {"https://board.example.com"}, "oauth2_strict_redirect_uri": {"true"},
+				})
+			}
+		}, "displayname"},
+	}
+	for i, tt := range tests {
+		for _, then := range []string{"at once", "edit undone", "delete undone"} {
+			t.Run(tt.kind+"/"+then, func(t *testing.T) {
+				name := "undo" + strconv.Itoa(i) + strings.ReplaceAll(then, " ", "")
+				created, err := creation(tt.kind, name, tt.create(name))(ctx, c)
+				if err != nil || created == nil {
+					t.Fatal("create not undoable:", err)
+				}
+				time.Sleep(settle)
+				id := name
+				var uuid string
+				if tt.kind == kanidm.OAuth2 {
+					all, err := c.OAuth2Clients(ctx)
+					if err != nil {
+						t.Fatal(err)
+					}
+					for _, e := range all {
+						if e.Get("name") == name {
+							uuid = e.Get("uuid")
+						}
+					}
+					id = uuid
+				} else {
+					v, err := c.Attr(ctx, tt.kind, name, "uuid")
+					if err != nil || len(v) != 1 {
+						t.Fatal("uuid:", v, err)
+					}
+					uuid, id = v[0], v[0]
+				}
+				var back call
+				switch then {
+				case "edit undone":
+					back, err = attrsChange(tt.kind, id, []string{tt.attr}, func(ctx context.Context, c *kanidm.Client) error {
+						if tt.kind == kanidm.OAuth2 {
+							return c.Patch(ctx, tt.kind, name, kanidm.Attrs{tt.attr: {"Edited"}})
+						}
+						return c.SetAttr(ctx, tt.kind, id, tt.attr, "Edited")
+					})(ctx, c)
+				case "delete undone":
+					back, err = deletion(tt.kind, uuid, func(ctx context.Context, c *kanidm.Client) error {
+						if tt.kind == kanidm.OAuth2 {
+							return c.Delete(ctx, tt.kind, name)
+						}
+						return c.Delete(ctx, tt.kind, uuid)
+					})(ctx, c)
+				}
+				if then != "at once" {
+					if err != nil || back == nil {
+						t.Fatal("not undoable:", err)
+					}
+					with := c
+					if then == "delete undone" {
+						with = admin
+					}
+					if err := back(ctx, with); err != nil {
+						t.Fatal("undo:", err)
+					}
+					time.Sleep(settle)
+				}
+				if err := created(ctx, c); err != nil {
+					now, _ := entryRef{tt.kind, uuid}.read(ctx, c)
+					t.Fatalf("undo create: %v; now %v", err, slices.Sorted(maps.Keys(now)))
+				}
+				if now, err := (entryRef{tt.kind, uuid}).read(ctx, c); err != nil || now != nil {
+					t.Error("not deleted:", err)
+				}
+			})
+		}
+	}
 }
 
 // TestCompatAccess checks what the server says about inherited membership.

@@ -59,6 +59,7 @@ func TestPages(t *testing.T) {
 			mu.Lock()
 			added = string(b)
 			mu.Unlock()
+			r.Body = io.NopCloser(strings.NewReader(string(b)))
 		}
 		if r.Method == http.MethodPatch && r.URL.Path == "/v1/person/p1" {
 			b, _ := io.ReadAll(r.Body)
@@ -88,7 +89,7 @@ func TestPages(t *testing.T) {
 			described = string(b)
 			mu.Unlock()
 		}
-		if r.Method == http.MethodPost && (r.URL.Path == "/v1/group/developers/_attr/member" || r.URL.Path == "/v1/group/idm_admins/_attr/member") {
+		if r.Method == http.MethodPost && (r.URL.Path == "/v1/group/g1/_attr/member" || r.URL.Path == "/v1/group/00000000-0000-0000-0000-000000000001/_attr/member") {
 			b, _ := io.ReadAll(r.Body)
 			mu.Lock()
 			joined = append(joined, r.URL.Path+" "+string(b))
@@ -513,13 +514,16 @@ func TestPages(t *testing.T) {
 	s.Key(ui.KeyEscape) // closes the list, not the dialog
 	s.Frame()
 	shot("addgroups")
+	mu.Lock()
+	joined = nil
+	mu.Unlock()
 	clickLast("Add")
 	for end := time.Now().Add(5 * time.Second); ; s.Frame() {
 		mu.Lock()
 		got := slices.Clone(joined)
 		mu.Unlock()
 		if len(got) == 2 {
-			want := []string{`/v1/group/developers/_attr/member ["p1"]`, `/v1/group/idm_admins/_attr/member ["p1"]`}
+			want := []string{`/v1/group/g1/_attr/member ["p1"]`, `/v1/group/00000000-0000-0000-0000-000000000001/_attr/member ["p1"]`}
 			if !slices.Equal(got, want) {
 				t.Errorf("joined %q, want %q", got, want)
 			}
