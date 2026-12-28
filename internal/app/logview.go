@@ -45,7 +45,7 @@ func newLogView(r *Root) *logView {
 	}
 	v.table = ui.Table{
 		Columns: []ui.Column{{Title: "Time", Width: 170}, {Title: "Level", Width: 70}, {Title: "Cluster", Width: 100},
-			{Title: "Account", Width: 140}, {Title: "Operation", Width: 180}, {Title: "Object", Width: 140},
+			{Title: "Account", Width: 200}, {Title: "Operation", Width: 180}, {Title: "Object", Width: 140},
 			{Title: "Outcome", Width: 90}, {Title: "Error", Width: 360}},
 		Len:  func() int { return len(v.rows) },
 		Cell: func(row, col int) string { return cells[col](v.rows[row]) },
