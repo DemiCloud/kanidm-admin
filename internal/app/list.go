@@ -232,6 +232,7 @@ func (p *listPage) reload() {
 				}
 				return
 			}
+			p.r.log.learn(rows)
 			p.all = rows
 			p.apply()
 		})

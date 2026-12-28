@@ -56,7 +56,12 @@ func (r *Root) send(cluster, what string, changes bool, fn call, done func(), ke
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		err := fn(ctx, client)
+		op := &operation{name: what}
+		start := time.Now()
+		err := fn(context.WithValue(ctx, operationKey{}, op), client)
+		if err != nil && !op.logged.Load() { // it did not come from a request
+			r.logFailure(cluster, epoch, what, time.Since(start), err)
+		}
 		r.app.Post(func() {
 			if r.connection() != epoch {
 				r.report(cluster, what, changes, err)
@@ -91,6 +96,8 @@ func (r *Root) send(cluster, what string, changes bool, fn call, done func(), ke
 					if !errors.As(err, &p) {
 						msg = noAnswer
 					}
+				} else {
+					msg = withAdvice(msg, err)
 				}
 				r.app.Alert(title, msg)
 			}

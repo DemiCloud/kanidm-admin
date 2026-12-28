@@ -45,7 +45,9 @@ func (c *Client) SetImage(ctx context.Context, rs, filename string, data []byte)
 }
 
 // upload posts an image to path.
-func (c *Client) upload(ctx context.Context, path, filename string, data []byte) error {
+func (c *Client) upload(ctx context.Context, path, filename string, data []byte) (err error) {
+	start, status := time.Now(), 0
+	defer func() { c.observed(ctx, http.MethodPost, path, start, status, err) }()
 	ctype := imageTypes[strings.ToLower(filepath.Ext(filename))]
 	switch {
 	case ctype == "":
@@ -72,6 +74,7 @@ func (c *Client) upload(ctx context.Context, path, filename string, data []byte)
 		return err
 	}
 	defer resp.Body.Close()
+	status = resp.StatusCode
 	if resp.StatusCode/100 != 2 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
 		return answer(true, resp.StatusCode, msg)
@@ -80,14 +83,17 @@ func (c *Client) upload(ctx context.Context, path, filename string, data []byte)
 }
 
 // Image retrieves a client's image.
-func (c *Client) Image(ctx context.Context, rs string) ([]byte, error) {
+func (c *Client) Image(ctx context.Context, rs string) (_ []byte, err error) {
 	// Served by the web UI rather than the API, but it takes the same token.
 	path := "/ui/images/oauth2/" + url.PathEscape(rs)
+	start, status := time.Now(), 0
+	defer func() { c.observed(ctx, http.MethodGet, path, start, status, err) }()
 	resp, err := c.roundTrip(ctx, http.MethodGet, path, nil, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
+	status = resp.StatusCode
 	if resp.StatusCode/100 != 2 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
 		return nil, &Error{Status: resp.StatusCode, Body: strings.TrimSpace(string(msg))}

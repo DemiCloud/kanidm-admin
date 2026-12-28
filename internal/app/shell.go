@@ -19,16 +19,20 @@ func (r *Root) Start(a *ui.App) {
 	r.app = a
 	r.title = ui.TitleBar{Icon: Icon(), Menu: &r.menu, Tip: strings.TrimSpace("Kanidm Admin " + r.Version)}
 	r.openCache()
+	r.log.changed = func() { a.Post(func() {}) }
+	r.log.start(r.cfg.StateDir)
+	r.logs = newLogView(r)
 	r.overview = &overview{r: r}
 	users, groups := newUsersPage(r), newGroupsPage(r)
 	r.users, r.groups, r.clients = users, groups, newClientsPage(r)
 	r.syncs = newSyncPage(r)
-	r.pages = []*listPage{nil, users, groups, r.clients, newApplicationsPage(r), r.syncs, newRecyclePage(r)}
-	r.tabs = ui.Tabs{Titles: []string{"Overview", "Users", "Groups", "Clients", applicationTitle, syncTitle, "Recycle bin"}}
+	r.pages = []*listPage{nil, users, groups, r.clients, newApplicationsPage(r), r.syncs, newRecyclePage(r), nil}
+	r.tabs = ui.Tabs{Titles: []string{"Overview", "Users", "Groups", "Clients", applicationTitle, syncTitle, "Recycle bin", logTitle}}
 	r.tabs.Pages = []ui.View{r.overview}
-	for _, p := range r.pages[1:] {
+	for _, p := range r.pages[1 : len(r.pages)-1] {
 		r.tabs.Pages = append(r.tabs.Pages, p)
 	}
+	r.tabs.Pages = append(r.tabs.Pages, r.logs)
 	r.loadState()
 	r.applyTheme()
 	if cl, ok := r.cfg.DefaultCluster(); ok {
@@ -37,7 +41,10 @@ func (r *Root) Start(a *ui.App) {
 	r.watchExpiry()
 }
 
-// page is the selected list page, or nil on the overview.
+// Close writes what is still pending; call it once the app has stopped.
+func (r *Root) Close() { r.log.flush() }
+
+// page is the selected list page, or nil on the overview and the log.
 func (r *Root) page() *listPage { return r.pages[r.tabs.Selected] }
 
 // HitTest is the window's ui.Config.HitTest: the menu row doubles as the title
@@ -94,7 +101,7 @@ func (r *Root) Event(e ui.Event) bool {
 func (r *Root) refresh() {
 	if p := r.page(); p != nil {
 		p.reload()
-	} else {
+	} else if r.tabs.Selected == 0 {
 		r.overview.probe()
 		r.overview.reload()
 	}
@@ -111,6 +118,7 @@ func (r *Root) menus() []ui.Menu {
 		}},
 		{Label: "&Help", Items: []ui.MenuItem{
 			{Label: "Connection &status", Do: r.status},
+			{Label: "&Diagnostic report…", Do: r.diagnostics},
 			{Separator: true},
 			{Label: "Software &bill of materials", Do: r.sbom},
 			{Label: "&About Kanidm Admin", Do: r.about},

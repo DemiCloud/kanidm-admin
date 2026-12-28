@@ -35,6 +35,8 @@ type Client struct {
 	route *route   // shared by copies of the client
 	token string
 	http  *http.Client
+	// observe is told how requests end; see Observe.
+	observe func(context.Context, Exchange)
 }
 
 // New returns a client for opts. It does not contact the server.
@@ -94,7 +96,9 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 }
 
 // doH is do with extra request headers; it returns the response headers.
-func (c *Client) doH(ctx context.Context, method, path string, hdr map[string]string, in, out any) (http.Header, error) {
+func (c *Client) doH(ctx context.Context, method, path string, hdr map[string]string, in, out any) (_ http.Header, err error) {
+	start, status := time.Now(), 0
+	defer func() { c.observed(ctx, method, path, start, status, err) }()
 	var body []byte
 	if in != nil {
 		b, err := json.Marshal(in)
@@ -108,6 +112,7 @@ func (c *Client) doH(ctx context.Context, method, path string, hdr map[string]st
 		return nil, err
 	}
 	defer resp.Body.Close()
+	status = resp.StatusCode
 	write := writes(method, path)
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	// A status that says no is definite, however much of the body arrived.

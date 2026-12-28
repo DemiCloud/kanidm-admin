@@ -25,8 +25,13 @@ type secretStore interface {
 // openKeyring opens the encrypted session file; tests replace it, so that they
 // never touch the real keyring.
 var openKeyring = func(path string) (secretStore, error) {
+	// One at a time: two first uses could each create the key.
+	keyringMu.Lock()
+	defer keyringMu.Unlock()
 	return secret.Open(context.Background(), "kanidm-admin", path)
 }
+
+var keyringMu sync.Mutex
 
 // tokenCache keeps session tokens per cluster, encrypted under a key the OS
 // holds, or only in memory where there is no keyring. It exists only when the

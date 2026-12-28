@@ -26,7 +26,7 @@ type asserter func(ctx context.Context, origin string, options []byte, prompts w
 func authenticate(ctx context.Context, c *kanidm.Client, user, pass, code string, privileged bool, assert asserter, prompts webauthn.Prompts) (string, error) {
 	a, st, err := c.StartAuth(ctx, user, privileged)
 	if err != nil {
-		return "", err
+		return "", &startError{err}
 	}
 	has := func(list []string, s string) bool {
 		for _, x := range list {
@@ -43,7 +43,7 @@ func authenticate(ctx context.Context, c *kanidm.Client, user, pass, code string
 	case assert != nil && pass == "" && has(st.Choose, "passkey"):
 		mech = "passkey"
 	case assert != nil && pass == "" && code == "":
-		return "", errors.New("this account has no passkey: enter the password")
+		return "", safeError("this account has no passkey: enter the password")
 	case code != "" && notTOTP != nil && has(st.Choose, "passwordbackupcode"):
 		mech = "passwordbackupcode"
 	case code != "" && has(st.Choose, "passwordmfa"):
@@ -53,7 +53,7 @@ func authenticate(ctx context.Context, c *kanidm.Client, user, pass, code string
 	case assert != nil && has(st.Choose, "passkey"):
 		mech = "passkey"
 	case has(st.Choose, "passwordmfa"):
-		return "", errors.New("this account needs a one-time code")
+		return "", safeError("this account needs a one-time code")
 	default:
 		return "", fmt.Errorf("unsupported sign-in methods: %s", strings.Join(st.Choose, ", "))
 	}
@@ -63,10 +63,10 @@ func authenticate(ctx context.Context, c *kanidm.Client, user, pass, code string
 		case st.Finished:
 			return st.Token, nil
 		case st.Denied != "":
-			return "", errors.New(st.Denied)
+			return "", deniedError(st.Denied)
 		case has(st.Allowed, "totp"):
 			if notTOTP != nil {
-				return "", errors.New("enter the six-digit code")
+				return "", safeError("enter the six-digit code")
 			}
 			st, err = a.Cred(ctx, "totp", n)
 		case has(st.Allowed, "backupcode"):
@@ -90,7 +90,7 @@ func authenticate(ctx context.Context, c *kanidm.Client, user, pass, code string
 		return st.Token, nil
 	}
 	if st.Denied != "" {
-		return "", errors.New(st.Denied)
+		return "", deniedError(st.Denied)
 	}
 	return "", errors.New("sign-in did not finish")
 }
@@ -169,9 +169,12 @@ func (r *Root) signIn(title, note string, privileged bool, done func()) {
 		if phone {
 			prompts.Hybrid, closePhone = r.phonePrompts(cancel)
 		}
+		on, _, _ := r.snapshot()
 		go func() {
 			defer cancel()
+			start := time.Now()
 			tok, err := authenticate(ctx, client, u, p, c, privileged, assert, prompts)
+			r.logSignIn(on, epoch, u, privileged, time.Since(start), err)
 			r.app.Post(func() {
 				closePhone()
 				if cancelled {
@@ -183,7 +186,7 @@ func (r *Root) signIn(title, note string, privileged bool, done func()) {
 				}
 				busy = false
 				if err != nil {
-					form.note = err.Error()
+					form.note = withAdvice(err.Error(), err)
 					if phone && errors.Is(err, context.Canceled) {
 						form.note = ""
 					}
@@ -257,6 +260,7 @@ func (r *Root) signIn(title, note string, privileged bool, done func()) {
 func (r *Root) signOut() {
 	r.mu.Lock()
 	client, active, key, cache := r.client, r.active, r.cacheKey(), r.cache
+	who, ver := r.who, r.ver
 	if client == nil {
 		r.mu.Unlock()
 		return
@@ -288,6 +292,7 @@ func (r *Root) signOut() {
 				errs = append(errs, fmt.Errorf("the server did not end the session: %w", err))
 			}
 		}
+		r.logSignOut(active, who, ver, errs)
 		if err := errors.Join(errs...); err != nil {
 			r.app.Post(func() { r.app.Alert("Sign out", err.Error()) })
 		}

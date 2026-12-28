@@ -119,5 +119,6 @@ func run(args []string) error {
 	}
 	a := ui.New(win)
 	root.Start(a)
+	defer root.Close()
 	return a.Run()
 }

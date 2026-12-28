@@ -59,6 +59,8 @@ type Root struct {
 	warned string // token already reported as about to expire
 	ver    string // server version
 	cache  *tokenCache
+	log    *appLog
+	logs   *logView
 	gen    int // bumped after a change, so pages reload; UI goroutine only
 	// epoch counts connects and disconnects: an answer asked for in an
 	// earlier one is not for what is on screen. Guarded by mu.
@@ -79,7 +81,7 @@ type Root struct {
 
 // New returns the root view; Start binds it to an app.
 func New(connect Connector, cfg *config.Config) *Root {
-	r := &Root{connect: connect, cfg: cfg, phone: webauthn.GetWith, phoneReady: webauthn.HybridAvailable}
+	r := &Root{connect: connect, cfg: cfg, phone: webauthn.GetWith, phoneReady: webauthn.HybridAvailable, log: &appLog{}}
 	r.prefs = r.readState()
 	if webauthn.Available() {
 		r.assert = webauthn.GetWith
@@ -99,10 +101,16 @@ func (r *Root) Connect(cl config.Cluster) {
 	r.mu.Lock()
 	r.epoch++
 	epoch := r.epoch
+	if err == nil {
+		client.Observe(r.observer(cl.Name, epoch))
+	}
 	r.active, r.client, r.who, r.write, r.ver = cl.Name, client, "", false, ""
 	if err != nil {
 		r.st, r.msg = failed, err.Error()
 		r.mu.Unlock()
+		// The error may quote the URL or a file path.
+		r.log.add(logEvent{Level: "error", Cluster: cl.Name, Operation: "Connect", Outcome: outcomeFailed,
+			Error: "bad cluster settings. Check them in Edit clusters.", AppVersion: r.Version})
 		return
 	}
 	r.st, r.msg = connecting, ""
@@ -119,7 +127,7 @@ func (r *Root) Connect(cl config.Cluster) {
 			}
 			r.ver = ver
 			if err != nil {
-				r.st, r.msg = failed, err.Error()
+				r.st, r.msg = failed, withAdvice(err.Error(), err)
 				r.mu.Unlock()
 				return
 			}
