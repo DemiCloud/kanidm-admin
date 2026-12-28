@@ -116,6 +116,9 @@ func (r *Root) editCluster(name string) {
 		if existing && (cl.URL != old.URL || cl.Name != old.Name) {
 			r.forgetHistory(old.Name)
 		}
+		if existing && cl.URL != old.URL {
+			r.forgetSession(old.URL)
+		}
 		active, _, _ := r.snapshot()
 		if (active == "" && !existing) || (existing && active == old.Name && !onlyLooks(old, cl)) {
 			r.Connect(cl)
@@ -141,8 +144,8 @@ func (r *Root) removeCluster(name string) {
 		if active, _, _ := r.snapshot(); active == name {
 			r.Disconnect()
 		}
-		if cl, ok := r.cfg.Cluster(name); ok && r.cache != nil {
-			_ = r.cache.Put(cl.URL, "")
+		if cl, ok := r.cfg.Cluster(name); ok {
+			r.forgetSession(cl.URL)
 		}
 		if err := r.saveConfig(next); err != nil {
 			r.app.Alert("Remove cluster failed", err.Error())
@@ -150,6 +153,18 @@ func (r *Root) removeCluster(name string) {
 		}
 		r.forgetHistory(name)
 	})
+}
+
+// forgetSession drops what is kept of the sign-ins to a URL that a cluster no
+// longer has.
+func (r *Root) forgetSession(url string) {
+	r.mu.Lock()
+	cache := r.cache
+	delete(r.earlier, url)
+	r.mu.Unlock()
+	if cache != nil {
+		_ = cache.Put(url, "")
+	}
 }
 
 // saveConfig writes next and, only if that worked, makes it current. Turning
