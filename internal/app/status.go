@@ -180,7 +180,17 @@ func sessionLines(s kanidm.Session, ok, write bool, now time.Time) []string {
 	return []string{access, expiry}
 }
 
-// until formats a future time as local clock time plus whole minutes left.
+// until formats a future time as local clock time, with the date if that is not
+// today, and the time left.
 func until(t, now time.Time) string {
-	return fmt.Sprintf("%s (%dm)", t.Local().Format("15:04"), int(t.Sub(now).Minutes()))
+	at, today := t.Local(), now.Local()
+	layout := "15:04"
+	if at.YearDay() != today.YearDay() || at.Year() != today.Year() {
+		layout = "2006-01-02 15:04"
+	}
+	left := int(t.Sub(now).Minutes())
+	if left < 60 {
+		return fmt.Sprintf("%s (in %dm)", at.Format(layout), left)
+	}
+	return fmt.Sprintf("%s (in %dh %dm)", at.Format(layout), left/60, left%60)
 }
