@@ -98,6 +98,7 @@ func (r *Root) snapshot() (name string, st state, msg string) {
 // Connect makes cl the active cluster and probes it without blocking the UI.
 func (r *Root) Connect(cl config.Cluster) {
 	client, err := r.connect(cl)
+	r.managers = nil // names of the cluster left
 	r.mu.Lock()
 	r.epoch++
 	epoch := r.epoch
@@ -147,6 +148,7 @@ func (r *Root) connection() int {
 
 // Disconnect drops the active cluster.
 func (r *Root) Disconnect() {
+	r.managers = nil
 	r.mu.Lock()
 	r.epoch++
 	r.active, r.client, r.st, r.msg, r.who, r.write, r.ver = "", nil, idle, "", "", false, ""
