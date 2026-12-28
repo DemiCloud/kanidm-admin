@@ -136,7 +136,7 @@ func testPreviewDialog(t *testing.T, self string, listed bool) {
 		}
 	}
 
-	until("sign-in", func() bool { return s.Has("Signed in") })
+	until("sign-in", func() bool { return s.Has("Session") })
 	for _, text := range []string{"Clients", "wiki", "Edit", "Open", "Preview token"} {
 		click(text)
 	}

@@ -217,13 +217,19 @@ func (o *overview) sections(now time.Time) []section {
 		return []section{server, data}
 	}
 
-	me := section{"Signed in", glyphBadge, []fact{{label: "Account", value: who}}}
+	me := section{"Session", glyphBadge, []fact{{label: "Account", value: who}}}
 	if o.self.DisplayName != "" {
 		me.facts = append(me.facts, fact{label: "Display name", value: o.self.DisplayName})
 	}
 	s, ok := kanidm.ParseSession(client.Token())
 	for _, line := range sessionLines(s, ok, write, now) {
 		label, value, _ := strings.Cut(line, ": ")
+		if label == "Session" { // the card's title already says so
+			label, value = "Expires", strings.TrimPrefix(value, "expires ")
+			if value == "no expiry" {
+				value = "never"
+			}
+		}
 		me.facts = append(me.facts, fact{label: label, value: value})
 	}
 	for i, g := range o.self.Groups {

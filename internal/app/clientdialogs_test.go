@@ -92,7 +92,7 @@ func TestClientDialogs(t *testing.T) {
 		s.Frame()
 	}
 
-	until("sign-in", func() bool { return s.Has("Signed in") })
+	until("sign-in", func() bool { return s.Has("Session") })
 	click("Clients")
 	click("wiki")
 	click("Edit")

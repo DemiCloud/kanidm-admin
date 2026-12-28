@@ -14,7 +14,7 @@ const (
 	persistNoDir // no state directory
 )
 
-const persistTitle = "Data persistence"
+const persistTitle = "Local storage"
 
 // persistence never waits for the keyring, so Draw may call it.
 func (r *Root) persistence() persistence {

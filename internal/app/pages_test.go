@@ -168,7 +168,7 @@ func TestPages(t *testing.T) {
 		}
 	}
 
-	wait("Signed in")
+	wait("Session")
 	wait("admin@idm.example.com")
 	wait("Online")
 	wait(insecureWarning)
@@ -658,7 +658,7 @@ func TestPages(t *testing.T) {
 	click("Close")
 	shot("recycle")
 	tab("Overview")
-	wait("Signed in")
+	wait("Session")
 
 	click("View")
 	shot("viewmenu")
@@ -684,7 +684,7 @@ func TestPages(t *testing.T) {
 	shot("status")
 	click("OK")
 	tab("Overview")
-	wait("Signed in")
+	wait("Session")
 	wait("OAuth2 clients")
 	shot("overview")
 

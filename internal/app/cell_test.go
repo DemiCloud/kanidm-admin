@@ -70,7 +70,7 @@ func TestSaveCell(t *testing.T) {
 			root.Start(s.App())
 			s.Frame()
 
-			for end := time.Now().Add(5 * time.Second); !s.Has("Signed in"); s.Frame() {
+			for end := time.Now().Add(5 * time.Second); !s.Has("Session"); s.Frame() {
 				if time.Now().After(end) {
 					t.Fatalf("never signed in:\n%s", s.Dump())
 				}

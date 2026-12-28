@@ -233,7 +233,7 @@ func TestScreenshots(t *testing.T) {
 		}
 	}
 
-	wait("Signed in")
+	wait("Session")
 	wait("Account expiry")
 	shot("overview")
 
@@ -376,7 +376,7 @@ func TestScreenshots(t *testing.T) {
 		}
 	}
 
-	find("Signed in")
+	find("Session")
 	find("Account expiry")
 	snap("tui-overview")
 

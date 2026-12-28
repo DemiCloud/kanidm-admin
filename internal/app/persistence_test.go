@@ -137,7 +137,7 @@ func TestPersistenceShown(t *testing.T) {
 			t.Cleanup(root.Close)
 			waitFor(t, s, func() bool {
 				return s.Has("Encrypted") && s.Has(persistTitle) && s.Has("Encrypted via "+keyringName(runtime.GOOS)) &&
-					s.Has("Signed in") == tt.signedIn
+					s.Has("Session") == tt.signedIn
 			})
 		})
 	}

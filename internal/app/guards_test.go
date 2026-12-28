@@ -56,7 +56,7 @@ func signedInSim(t *testing.T, suffix string, h http.HandlerFunc) (*Root, *ui.Si
 			time.Sleep(5 * time.Millisecond)
 		}
 	}
-	wait("session", func() bool { return s.Has("Signed in") })
+	wait("session", func() bool { return s.Has("Session") })
 	return root, s, wait
 }
 
