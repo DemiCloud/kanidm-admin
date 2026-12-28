@@ -3,11 +3,11 @@ package app
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	demibase "github.com/DemiCloud/DemiBase"
 	"github.com/DemiCloud/DemiGlass/ui"
 
 	"github.com/DemiCloud/kanidm-admin/internal/kanidm"
@@ -95,6 +95,6 @@ func (r *Root) writeFile(cluster, title, path string,
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(path, data, 0o600)
+		return demibase.WriteFile(path, data, 0o600)
 	}, func() { r.app.Toast("Saved " + filepath.Base(path)) })
 }

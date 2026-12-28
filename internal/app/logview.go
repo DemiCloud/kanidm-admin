@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	demibase "github.com/DemiCloud/DemiBase"
 	"github.com/DemiCloud/DemiGlass/ui"
 )
 
@@ -114,7 +115,7 @@ func (v *logView) write(path string) {
 	go func() {
 		data, err := json.MarshalIndent(events, "", "  ")
 		if err == nil {
-			err = os.WriteFile(path, data, 0o600)
+			err = demibase.WriteFile(path, data, 0o600)
 		}
 		v.r.app.Post(func() {
 			if err != nil {
