@@ -67,6 +67,13 @@ func TestStatusBar(t *testing.T) {
 			if cluster != tt.wantCluster || who != tt.wantWho || mode != tt.wantMode {
 				t.Errorf("bar = %q, %q, %q", cluster, who, mode)
 			}
+			wantFill := ui.RGBA{}
+			if tt.cluster == "work" {
+				wantFill = colourOf("red")
+			}
+			if fill := r.bar.Sections[0].Fill; fill != wantFill {
+				t.Errorf("fill = %v, want %v", fill, wantFill)
+			}
 			for _, want := range []string{tt.wantCluster, tt.wantWho, tt.wantMode} {
 				if want != "" && !s.Has(want) {
 					t.Errorf("%q not on screen", want)

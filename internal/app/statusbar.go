@@ -74,8 +74,10 @@ func (r *Root) barTexts(now time.Time) (cluster, account, mode string) {
 
 func (r *Root) updateBar() {
 	cluster, account, mode := r.barTexts(time.Now())
+	name, _, _ := r.snapshot()
+	cl, _ := r.cfg.Cluster(name)
 	r.bar.Sections = []ui.StatusSection{
-		{Text: cluster, Live: true},
+		{Text: cluster, Live: true, Fill: colourOf(cl.Colour)},
 		{Text: account},
 		{Text: mode, Live: true},
 	}
@@ -88,7 +90,7 @@ func (r *Root) updateTitle() {
 		title = r.clusterLabel(name) + " - " + title
 	}
 	if title != r.caption {
-		r.caption = title
+		r.caption, r.title.Text = title, title
 		r.app.SetTitle(title)
 	}
 }
