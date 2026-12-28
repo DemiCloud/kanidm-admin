@@ -3,11 +3,19 @@ package app
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"io"
+	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -130,7 +138,7 @@ func TestScreenshots(t *testing.T) {
 	token := session(`"readonly"`)
 	writeToken := session(fmt.Sprintf(`{"readwrite":{"expiry":%d}}`, time.Now().Add(10*time.Minute).Unix()))
 	var privileged, writing atomic.Bool
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-KanIDM-Version", "1.12.4")
 		deny := func() {
 			w.WriteHeader(http.StatusForbidden)
@@ -173,15 +181,19 @@ func TestScreenshots(t *testing.T) {
 		}
 		w.Write([]byte(`[]`))
 	}))
+	cert := exampleCert(t)
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
+	srv.StartTLS()
 	defer srv.Close()
+	proxyTo(t, srv.Listener.Addr().String())
 
 	ca := filepath.Join(t.TempDir(), "ca.pem")
-	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600); err != nil {
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Certificate[0]}), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{Dir: t.TempDir(), StateDir: t.TempDir(), Clusters: []config.Cluster{{Name: "example", URL: "https://idm.example.com"}}}
 	root := New(func(config.Cluster) (*kanidm.Client, error) {
-		return kanidm.New(kanidm.Options{BaseURL: srv.URL, CAPath: ca, Token: token})
+		return kanidm.New(kanidm.Options{BaseURL: "https://idm.example.com", CAPath: ca, Token: token})
 	}, cfg)
 	win := ui.Config{Root: root}
 	root.Window(&win)
@@ -327,7 +339,7 @@ func TestScreenshots(t *testing.T) {
 	logged(10)
 	s.Key(ui.KeyEscape)
 	s.Frame()
-	s.Resize(1400, 760)
+	s.Resize(1460, 760)
 	click(logTitle)
 	wait("Add to developers")
 	time.Sleep(6 * time.Second) // let the toasts of the writes go
@@ -381,4 +393,55 @@ func TestScreenshots(t *testing.T) {
 	root.openClient("example", root.clients.all[0])
 	find("Client grafana")
 	snap("tui-oauth2-client")
+}
+
+// exampleCert makes a self-signed certificate naming only idm.example.com.
+func exampleCert(t *testing.T) tls.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{Organization: []string{"Acme Co"}},
+		DNSNames:              []string{"idm.example.com"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(365 * 24 * time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+}
+
+// proxyTo sends every HTTPS request to addr, so the client can dial the
+// example host name. It works only before the process's first request, as
+// net/http reads the proxy environment once.
+func proxyTo(t *testing.T, addr string) {
+	t.Helper()
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		up, err := net.Dial("tcp", addr)
+		if err != nil {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		down, _, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			up.Close()
+			return
+		}
+		io.WriteString(down, "HTTP/1.1 200 Connection established\r\n\r\n")
+		go func() { io.Copy(up, down); up.Close() }()
+		io.Copy(down, up)
+		down.Close()
+	}))
+	t.Cleanup(proxy.Close)
+	t.Setenv("HTTPS_PROXY", proxy.URL)
+	t.Setenv("NO_PROXY", "")
 }
