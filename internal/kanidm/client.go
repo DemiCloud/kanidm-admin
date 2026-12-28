@@ -108,17 +108,22 @@ func (c *Client) doH(ctx context.Context, method, path string, hdr map[string]st
 		return nil, err
 	}
 	defer resp.Body.Close()
+	write := writes(method, path)
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
-	if err != nil {
-		return nil, err
-	}
+	// A status that says no is definite, however much of the body arrived.
 	if resp.StatusCode/100 != 2 {
-		return resp.Header, &Error{Status: resp.StatusCode, Body: strings.TrimSpace(string(data))}
+		return resp.Header, answer(write, resp.StatusCode, data)
+	}
+	if err != nil {
+		return nil, unknown(write, err)
 	}
 	if out == nil || len(data) == 0 {
 		return resp.Header, nil
 	}
-	return resp.Header, json.Unmarshal(data, out)
+	if err := json.Unmarshal(data, out); err != nil {
+		return resp.Header, unknown(write, err)
+	}
+	return resp.Header, nil
 }
 
 // Origin is the web origin of the deployment, which WebAuthn signs over.

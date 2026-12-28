@@ -368,12 +368,18 @@ func (d *accountDialog) save() {
 					return err
 				}
 			}
-			err := setAttrs(ctx, c, e, set)
-			if err == nil && extend {
-				err = c.UnixExtend(ctx, kind, id, gid, shell)
+			if err := setAttrs(ctx, c, e, set); err != nil {
+				if len(patch) > 0 {
+					return partly(names, rest, err)
+				}
+				return err
 			}
-			if err != nil && len(patch) > 0 {
-				return partly(names, rest, err)
+			if !extend {
+				return nil
+			}
+			err := c.UnixExtend(ctx, kind, id, gid, shell)
+			if done := slices.Concat(names, single); err != nil && len(done) > 0 {
+				return partly(done, []string{"POSIX"}, err)
 			}
 			return err
 		}

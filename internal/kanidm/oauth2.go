@@ -74,7 +74,7 @@ func (c *Client) upload(ctx context.Context, path, filename string, data []byte)
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
-		return &Error{Status: resp.StatusCode, Body: strings.TrimSpace(string(msg))}
+		return answer(true, resp.StatusCode, msg)
 	}
 	return nil
 }

@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -349,13 +350,44 @@ func setAttrs(ctx context.Context, c *kanidm.Client, e kanidm.Entry, want map[st
 	return nil
 }
 
-// partly says how far a save made of several requests got before err. What is
-// left may include a request the server applied but did not answer.
+// partly says how far a save made of several requests got before err, which the
+// first of left met.
 func partly(saved, left []string, err error) error {
-	if len(saved) == 0 {
-		return fmt.Errorf("%s: %w", strings.Join(left, ", "), err)
+	// A part that was itself made of several requests knows the step.
+	var in *partial
+	if errors.As(err, &in) {
+		done := slices.Concat(in.saved, in.left)
+		rest := slices.DeleteFunc(slices.Clone(left), func(n string) bool { return slices.Contains(done, n) })
+		saved, left, err = slices.Concat(saved, in.saved), slices.Concat(in.left, rest), in.err
 	}
-	return fmt.Errorf("saved: %s\nnot confirmed: %s\n%w", strings.Join(saved, ", "), strings.Join(left, ", "), err)
+	return &partial{saved, left, err}
+}
+
+type partial struct {
+	saved, left []string
+	err         error
+}
+
+func (p *partial) Unwrap() error { return p.err }
+
+func (p *partial) Error() string {
+	var lines []string
+	if len(p.saved) > 0 {
+		lines = append(lines, "saved: "+strings.Join(p.saved, ", "))
+	}
+	switch {
+	case errors.Is(p.err, kanidm.ErrUnknown):
+		lines = append(lines, "may have been saved: "+p.left[0])
+		if len(p.left) > 1 {
+			lines = append(lines, "not sent: "+strings.Join(p.left[1:], ", "))
+		}
+		lines = append(lines, noAnswer)
+	case len(p.saved) == 0:
+		return fmt.Sprintf("%s: %v", strings.Join(p.left, ", "), p.err)
+	default:
+		lines = append(lines, "not confirmed: "+strings.Join(p.left, ", "), p.err.Error())
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (r *Root) addToGroup(cluster string, e kanidm.Entry) {
@@ -634,7 +666,12 @@ func (r *Root) sessions(cluster string, now func() kanidm.Entry) *manager {
 				// Not run as a change: after the app's own session, a reload
 				// would only be rejected.
 				r.run(cluster, "Revoke session", false, func(ctx context.Context, c *kanidm.Client) error {
-					return c.DeleteAuthSession(ctx, id, sessionID)
+					err := c.DeleteAuthSession(ctx, id, sessionID)
+					// Not run as a change, so a failure asks for the reload.
+					if err != nil && !kanidm.Rejected(err) && !kanidm.NeedsWrite(err) {
+						r.app.Post(func() { r.gen++ })
+					}
+					return err
 				}, func() {
 					// Looked up again: entering write mode replaces the session.
 					if r.ownSession(sessionID) {

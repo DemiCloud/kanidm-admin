@@ -14,13 +14,17 @@ import (
 	"github.com/DemiCloud/kanidm-admin/internal/kanidm"
 )
 
+// noAnswer is shown for a write that the server may or may not have applied.
+const noAnswer = "No answer from the server; the change may have been applied. Check before trying again."
+
 // call is one request (or a few) against the signed-in client.
 type call func(ctx context.Context, c *kanidm.Client) error
 
 // run performs fn off the UI goroutine and then done on it. It refuses when
 // the active cluster is no longer the one the action was chosen on, asks for
 // write mode or a new sign-in when the server wants one and tries again, and
-// shows any other failure. changes reloads the pages afterwards.
+// shows any other failure. changes reloads the pages afterwards, as does a
+// failure that may have changed something.
 func (r *Root) run(cluster, what string, changes bool, fn call, done func()) {
 	active, client := r.signedIn()
 	switch {
@@ -52,10 +56,19 @@ func (r *Root) run(cluster, what string, changes bool, fn call, done func()) {
 			case kanidm.NeedsWrite(err) && !r.canWrite(client):
 				r.Reauth(err, retry)
 			default:
-				if changes {
+				unsure := errors.Is(err, kanidm.ErrUnknown)
+				if changes || unsure {
 					r.gen++ // some of it may have been applied
 				}
-				r.app.Alert(what+" failed", err.Error())
+				title, msg := what+" failed", err.Error()
+				if unsure {
+					title = what + " unconfirmed"
+					var p *partial // says it itself, with the steps
+					if !errors.As(err, &p) {
+						msg = noAnswer
+					}
+				}
+				r.app.Alert(title, msg)
 			}
 		})
 	}()

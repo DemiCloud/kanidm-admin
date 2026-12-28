@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"strings"
 	"sync"
 	"time"
@@ -57,7 +58,9 @@ func (c *Client) order(pinned bool) []int {
 }
 
 // roundTrip sends one request, moving to another node when the URL in use is
-// down. A login step (it carries sessionHeader) is pinned to the URL in use. A write is only resent if it never reached a server.
+// down. A login step (it carries sessionHeader) is pinned to the URL in use. A
+// write is only resent if it never reached a server, and its failure is
+// ErrUnknown if it may have.
 func (c *Client) roundTrip(ctx context.Context, method, path string, hdr map[string]string, body []byte) (*http.Response, error) {
 	// Escaping leaves these alone, and a server or proxy would resolve them.
 	for _, seg := range strings.Split(path, "/") {
@@ -65,13 +68,19 @@ func (c *Client) roundTrip(ctx context.Context, method, path string, hdr map[str
 			return nil, fmt.Errorf("kanidm: %q is not a valid name or id", seg)
 		}
 	}
+	write := writes(method, path)
 	order := c.order(hdr[sessionHeader] != "")
 	for n, i := range order {
 		var rd io.Reader
 		if body != nil {
 			rd = bytes.NewReader(body)
 		}
-		req, err := http.NewRequestWithContext(ctx, method, c.urls[i]+path, rd)
+		// Without a connection, TLS included, nothing was sent.
+		connected := false
+		traced := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+			GotConn: func(httptrace.GotConnInfo) { connected = true },
+		})
+		req, err := http.NewRequestWithContext(traced, method, c.urls[i]+path, rd)
 		if err != nil {
 			return nil, err
 		}
@@ -89,10 +98,10 @@ func (c *Client) roundTrip(ctx context.Context, method, path string, hdr map[str
 		var op *net.OpError
 		switch {
 		case err != nil:
-			if last || ctx.Err() != nil || (method != http.MethodGet && !(errors.As(err, &op) && op.Op == "dial")) {
-				return nil, err
+			if last || ctx.Err() != nil || ((write || method != http.MethodGet) && !(errors.As(err, &op) && op.Op == "dial")) {
+				return nil, unknown(write && connected, err)
 			}
-		case !last && method == http.MethodGet && down(resp.StatusCode):
+		case !last && method == http.MethodGet && !write && down(resp.StatusCode):
 			resp.Body.Close()
 		default:
 			c.route.mu.Lock()
