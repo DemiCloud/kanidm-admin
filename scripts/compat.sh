@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Run the compatibility tests against throwaway Kanidm servers on loopback.
+# Each version runs as two replicating nodes.
 # Each server is the published kanidm/server image, unpacked and chrooted in a
 # user namespace (no Docker), with an empty database that is deleted afterwards.
 # Usage: scripts/compat.sh [VERSION...]
@@ -13,7 +14,7 @@ done
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/kanidm-admin-compat
 registry=https://registry-1.docker.io/v2/kanidm/server
 accept='Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json'
-run='' server='' rootfs='' port=''
+run='' server='' rootfs='' port='' port2=''
 
 stop() {
 	# unshare ignores TERM; --kill-child takes the server with it.
@@ -45,11 +46,12 @@ fetch() {
 	touch "$dir/complete"
 }
 
-# start: run a server from rootfs on a free port, with the passwords of idm_admin
-# and admin in $run/password and $run/admin-password.
+# start: run two replicating servers from rootfs on free ports, with the
+# passwords of idm_admin and admin in $run/password and $run/admin-password.
 start() {
 	run=$(mktemp -d)
 	port=$((20000 + RANDOM % 20000))
+	port2=$((port + 1))
 	openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 \
 		-subj /CN=compat-ca -keyout "$run/ca.key" -out "$run/ca.pem" 2>/dev/null
 	openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj /CN=localhost \
@@ -58,32 +60,72 @@ start() {
 		-extfile <(printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth') \
 		-out "$run/cert.pem" 2>/dev/null
 	cat "$run/cert.pem" "$run/ca.pem" >"$run/chain.pem"
-	cat >"$run/server.toml" <<-EOF
-		version = "2"
-		bindaddress = "127.0.0.1:$port"
-		db_path = "/data/kanidm.db"
-		tls_chain = "/data/chain.pem"
-		tls_key = "/data/key.pem"
-		domain = "localhost"
-		origin = "https://localhost:$port"
-		adminbindpath = "/data/admin.sock"
-	EOF
+	mkdir "$run/b"
+	# config DIR HTTPS-PORT REPLICATION-PORT: both nodes share the origin.
+	config() {
+		cat >"$run${1#/data}/server.toml" <<-EOF
+			version = "2"
+			bindaddress = "127.0.0.1:$2"
+			db_path = "$1/kanidm.db"
+			tls_chain = "/data/chain.pem"
+			tls_key = "/data/key.pem"
+			domain = "localhost"
+			origin = "https://localhost:$port"
+			adminbindpath = "$1/admin.sock"
+
+			[replication]
+			origin = "repl://localhost:$3"
+			bindaddress = "127.0.0.1:$3"
+		EOF
+	}
+	config /data "$port" $((port + 2))
+	config /data/b "$port2" $((port + 3))
 	unshare -r --mount --pid --fork --kill-child bash -c '
 		set -euo pipefail
-		root=$1 data=$2 port=$3
+		root=$1 data=$2 port=$3 port2=$4
 		# The image keeps its libraries in /lib, which its loader does not search by itself.
 		kanidmd=(chroot "$root" /lib64/ld-linux-x86-64.so.2 --library-path /lib /sbin/kanidmd)
 		mkdir -p "$root/data" "$root/dev" "$root/proc"
 		mount --bind "$data" "$root/data"
 		mount --rbind /dev "$root/dev"
 		mount -t proc proc "$root/proc"
-		"${kanidmd[@]}" server -c /data/server.toml >"$data/server.log" 2>&1 &
-		pid=$!
-		for _ in $(seq 120); do
-			curl -fs --cacert "$data/ca.pem" "https://localhost:$port/status" >/dev/null && break
-			kill -0 "$pid" 2>/dev/null || exit 1
-			sleep 0.5
-		done
+		# The image has no hosts file, and replication looks up its partner.
+		touch "$root/etc/hosts"
+		mount --bind /etc/hosts "$root/etc/hosts"
+		# serve DIR HTTPS-PORT: start a node and wait until it answers.
+		serve() {
+			"${kanidmd[@]}" server -c "/data$1/server.toml" >>"$data$1/server.log" 2>&1 &
+			pid=$!
+			for _ in $(seq 120); do
+				curl -fs --cacert "$data/ca.pem" "https://localhost:$2/status" >/dev/null && return
+				kill -0 "$pid" 2>/dev/null || exit 1
+				sleep 0.5
+			done
+			exit 1
+		}
+		certificate() {
+			"${kanidmd[@]}" show-replication-certificate -c "/data$1/server.toml" 2>&1 |
+				grep -o "MII[A-Za-z0-9_+/=-]*" | tail -n 1
+		}
+		# pair DIR PARTNER-DIR PARTNER-CERTIFICATE
+		pair() {
+			origin=$(sed -n "s/^origin = \"\(repl:.*\)\"/\1/p" "$data$2/server.toml")
+			printf "\n[replication.\"%s\"]\ntype = \"mutual-pull\"\npartner_cert = \"%s\"\n" \
+				"$origin" "$3" >>"$data$1/server.toml"
+		}
+		serve "" "$port"; a=$pid
+		serve /b "$port2"; b=$pid
+		cert_a=$(certificate "")
+		cert_b=$(certificate /b)
+		kill "$a" "$b"
+		wait "$a" "$b" || true
+		pair "" /b "$cert_b"
+		pair /b "" "$cert_a"
+		serve "" "$port"
+		serve /b "$port2"
+		# It exits 0 even when it refuses; the replication test would then fail.
+		"${kanidmd[@]}" refresh-replication-consumer -c /data/b/server.toml \
+			--i-want-to-refresh-this-servers-database >"$data/refresh.log" 2>&1
 		# Releases before 1.9 have no "scripting" subcommand.
 		recover() {
 			"${kanidmd[@]}" scripting recover-account -c /data/server.toml "$1" ||
@@ -93,7 +135,7 @@ start() {
 		recover admin >"$data/recover-admin.json"
 		touch "$data/ready"
 		wait
-	' compat "$rootfs" "$run" "$port" >"$run/setup.log" 2>&1 &
+	' compat "$rootfs" "$run" "$port" "$port2" >"$run/setup.log" 2>&1 &
 	server=$!
 	for _ in $(seq 180); do
 		if [ -e "$run/ready" ] || ! kill -0 "$server" 2>/dev/null; then break; fi
@@ -101,7 +143,7 @@ start() {
 	done
 	if [ ! -e "$run/ready" ]; then
 		echo "compat: the server did not start" >&2
-		tail -n 30 "$run/setup.log" "$run/server.log" >&2 || true
+		tail -n 30 "$run/setup.log" "$run/server.log" "$run/b/server.log" "$run/refresh.log" >&2 || true
 		return 1
 	fi
 	(
@@ -119,7 +161,7 @@ for version in "$@"; do
 	echo "== kanidm/server:$version"
 	fetch "$version"
 	start || { status=1; stop; continue; }
-	KANIDM_COMPAT_VERSION=$version KANIDM_COMPAT_URL=https://localhost:$port KANIDM_COMPAT_CA=$run/ca.pem KANIDM_COMPAT_PASSWORD_FILE=$run/password KANIDM_COMPAT_ADMIN_PASSWORD_FILE=$run/admin-password \
+	KANIDM_COMPAT_VERSION=$version KANIDM_COMPAT_URL=https://localhost:$port KANIDM_COMPAT_URL_B=https://localhost:$port2 KANIDM_COMPAT_CA=$run/ca.pem KANIDM_COMPAT_PASSWORD_FILE=$run/password KANIDM_COMPAT_ADMIN_PASSWORD_FILE=$run/admin-password \
 		go test -count=1 -p 1 -tags compat -run '^TestCompat' -v ./internal/kanidm ./internal/app || status=1
 	stop
 done

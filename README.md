@@ -101,8 +101,9 @@ cluster. Changes are also covered by automated tests:
 
 - `make test` runs the unit tests against fake servers.
 - `make compat` downloads published Kanidm server images, runs throwaway
-  servers on the loopback interface and exercises sign-in, reads, writes and
-  undo against them. The automated tests never touch a real deployment.
+  replicating pairs on the loopback interface and exercises sign-in, reads,
+  writes, undo and replication against them. The automated tests never touch a
+  real deployment.
 
 The [compatibility matrix](https://github.com/DemiCloud/kanidm-admin/wiki/Compatibility)
 lists the Kanidm releases tested.
