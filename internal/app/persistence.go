@@ -63,12 +63,13 @@ func (p persistence) barText() string {
 
 // card is the overview's card, if the state is known.
 func (p persistence) card() (section, bool) {
-	encrypted, status := "No", ""
+	encrypted, status := fact{label: "Encrypted", value: "No"}, ""
 	switch p {
 	case persistUnknown:
 		return section{}, false
 	case persistEncrypted:
-		encrypted, status = "Yes", "Encrypted via "+keyringName(runtime.GOOS)
+		encrypted.value, encrypted.colour = "Yes", colourOf("green")
+		status = "Encrypted via " + keyringName(runtime.GOOS)
 	case persistFailed:
 		status = "Save failed"
 	case persistNoKeyring:
@@ -77,5 +78,5 @@ func (p persistence) card() (section, bool) {
 		status = "No state directory"
 	}
 	return section{title: persistTitle, icon: glyphKey, facts: []fact{
-		{label: "Encrypted", value: encrypted}, {label: "Status", value: status}}}, true
+		encrypted, {label: "Status", value: status}}}, true
 }
