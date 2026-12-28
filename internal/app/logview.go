@@ -88,7 +88,11 @@ func (v *logView) Draw(c *ui.Canvas, body ui.Rect) {
 func (v *logView) Event(e ui.Event) bool { return v.table.Event(e) }
 
 func (v *logView) confirmClear() {
-	v.r.app.ConfirmDanger("Clear log", "Delete every entry of this application's log? It cannot be undone.", "Clear", v.r.log.clear)
+	v.r.app.ConfirmDanger("Clear log", "Delete every entry of this application's log? It cannot be undone.", "Clear", func() {
+		if err := v.r.log.clear(); err != nil {
+			v.r.app.Alert("Clear log", "The saved log could not be deleted.\n"+err.Error())
+		}
+	})
 }
 
 func (v *logView) export() {

@@ -122,16 +122,19 @@ lists the Kanidm releases tested.
 
 ## Security
 
-- TLS certificates are verified; only the `--insecure` flag turns this off.
+- TLS certificates are verified; only the `--insecure` flag, meant for
+  troubleshooting, turns this off.
 - Passwords and one-time codes are never saved.
 - Sessions stay in memory unless **Keep me signed in** is on. They are then
   encrypted, under a key held by DPAPI (Windows), the Secret Service keyring
   (Linux) or the login keychain (macOS).
 - Write-mode sessions are never saved.
+- Disconnecting or closing the application does not revoke a session; **Sign
+  out** does.
 - The application keeps a log of changes, sign-ins and errors (the **Application Log** tab),
   without passwords, tokens or request and answer bodies. It is saved only
   encrypted, and not at all without a keyring. No plain-text log file or crash
-  report is written.
+  report is written. An exported log is plain text.
 
 [Security](https://github.com/DemiCloud/kanidm-admin/wiki/Security) has the
 details and the limits.

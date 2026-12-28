@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -20,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/DemiCloud/DemiBase/secret"
 	"github.com/DemiCloud/kanidm-admin/internal/kanidm"
 )
 
@@ -81,6 +83,7 @@ type appLog struct {
 	cleared bool // what is on disk is no longer wanted
 	storage logStorage
 	store   secretStore
+	path    string // of the saved log, "" if there is none
 	wake    chan struct{}
 	ready   chan struct{} // closed once the file is read
 	changed func()        // called after a change, on any goroutine
@@ -98,15 +101,22 @@ func (l *appLog) start(dir string) {
 		return
 	}
 	open := openKeyring
+	path := filepath.Join(dir, logFile)
+	l.path = path
 	l.wake, l.ready = make(chan struct{}, 1), make(chan struct{})
 	wake, ready := l.wake, l.ready
 	go func() {
-		store, err := open(filepath.Join(dir, logFile))
+		store, err := open(path)
 		var saved []logEvent
+		unreadable := false
 		if err == nil {
 			// A file that cannot be read is replaced.
-			if data, ok, err := store.Get(logKey); err == nil && ok {
-				_ = json.Unmarshal(data, &saved)
+			data, ok, getErr := store.Get(logKey)
+			switch {
+			case errors.Is(getErr, secret.ErrUnreadable):
+				unreadable = true
+			case getErr == nil && ok && json.Unmarshal(data, &saved) != nil:
+				saved, unreadable = nil, true
 			}
 		}
 		l.mu.Lock()
@@ -124,6 +134,10 @@ func (l *appLog) start(dir string) {
 			}
 		}
 		l.mu.Unlock()
+		if unreadable {
+			l.add(logEvent{Level: "warn", Operation: "Load log", Outcome: outcomeFailed,
+				Error: "saved log could not be read and was discarded"})
+		}
 		close(ready)
 		l.notify()
 		if err != nil {
@@ -225,12 +239,23 @@ func (l *appLog) add(e logEvent) {
 	l.notify()
 }
 
-func (l *appLog) clear() {
+// clear empties the log and deletes the saved one, which without a keyring or
+// after a failed save would otherwise return at a later start.
+func (l *appLog) clear() error {
+	l.saving.Lock()
+	defer l.saving.Unlock()
 	l.mu.Lock()
+	var err error
+	if l.path != "" {
+		if err = os.Remove(l.path); errors.Is(err, fs.ErrNotExist) {
+			err = nil
+		}
+	}
 	l.events, l.cleared = nil, true
 	l.touched()
 	l.mu.Unlock()
 	l.notify()
+	return err
 }
 
 // newest is a copy of the events, newest first.
