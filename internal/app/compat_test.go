@@ -151,6 +151,39 @@ func TestCompatUndo(t *testing.T) {
 	undo("remove member", c, remove)
 	want(kanidm.Group, crew, "member", "carol@localhost")
 
+	// enabling account policy is undone with its class, unless the policy
+	// holds more by then
+	classes := func() []string {
+		t.Helper()
+		v, err := c.Attr(ctx, kanidm.Group, crew, "class")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	enable := withPolicyClass(crew, attrsChange(kanidm.Group, crew, []string{"authsession_expiry"}, func(ctx context.Context, c *kanidm.Client) error {
+		if err := c.AddAttr(ctx, kanidm.Group, crew, "class", "account_policy"); err != nil {
+			return err
+		}
+		return c.SetAttr(ctx, kanidm.Group, crew, "authsession_expiry", "3600")
+	}))
+	undo("account policy", c, do("account policy", c, enable))
+	want(kanidm.Group, crew, "authsession_expiry")
+	if slices.Contains(classes(), "account_policy") {
+		t.Fatalf("class still there: %v", classes())
+	}
+	back = do("account policy again", c, enable)
+	if err := c.SetAttr(ctx, kanidm.Group, crew, "privilege_expiry", "600"); err != nil {
+		t.Fatal(err)
+	}
+	undo("account policy with more", c, back)
+	if !slices.Contains(classes(), "account_policy") {
+		t.Fatal("class removed from a group that still has a policy")
+	}
+	if err := c.SetAttr(ctx, kanidm.Group, crew, "privilege_expiry"); err != nil {
+		t.Fatal(err)
+	}
+
 	// SSH keys
 	const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMKmH7A3D1PbKNc0X1RY1uPVlvyAHBo7Yn6pXbZb8Y2n carol@example.com"
 	added := do("add key", c, sshKeyChange(kanidm.Person, carol, "laptop", func(ctx context.Context, c *kanidm.Client) error {

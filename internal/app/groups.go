@@ -176,7 +176,37 @@ func (r *Root) savePolicy(cluster string, e kanidm.Entry, want map[string]string
 		}
 		return err
 	})
-	r.record(cluster, "Set account policy of "+e.Get("name"), attrsChange(kanidm.Group, id, slices.Sorted(maps.Keys(want)), write), nil)
+	do := attrsChange(kanidm.Group, id, slices.Sorted(maps.Keys(want)), write)
+	if enable {
+		do = withPolicyClass(id, do)
+	}
+	r.record(cluster, "Set account policy of "+e.Get("name"), do, nil)
+}
+
+// withPolicyClass makes the undo of the change that enabled account policy on a
+// group also remove the class, unless the policy holds something else by then.
+func withPolicyClass(id string, do reversible) reversible {
+	return func(ctx context.Context, c *kanidm.Client) (call, error) {
+		back, err := do(ctx, c)
+		if back == nil || err != nil {
+			return back, err
+		}
+		restored := false // a retry only has the class left to remove
+		return func(ctx context.Context, c *kanidm.Client) error {
+			if !restored {
+				if err := back(ctx, c); err != nil {
+					return err
+				}
+				restored = true
+			}
+			for _, f := range policy {
+				if v, err := c.Attr(ctx, kanidm.Group, id, f.attr); err != nil || len(v) > 0 {
+					return err
+				}
+			}
+			return c.RemoveAttr(ctx, kanidm.Group, id, "class", "account_policy")
+		}, nil
+	}
 }
 
 // tree shows which groups contain which. A member of several groups appears
