@@ -77,3 +77,5 @@ Not possible over the API, so not offered: showing a person's sessions to anyone
 The schema (`/v1/schema`, `/scim/v1/Class` and `Attribute`, raw search) comes back
 empty for everyone from 1.11; up to 1.10 only `admin` sees it, and raw search
 covers that. So there is no schema browser.
+
+- Wayland app_id is `io.github.demicloud.kanidm-admin` (not the binary name); the window icon is sent over xdg-toplevel-icon-v1 (DemiGlass v0.45.0, KWin 6.3+). No desktop file is shipped.

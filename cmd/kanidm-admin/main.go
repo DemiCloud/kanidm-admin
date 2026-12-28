@@ -113,7 +113,7 @@ func run(args []string) error {
 	}
 	root := app.New(connect, cfg)
 	root.Version, root.Insecure = version, *insecure
-	win := ui.Config{Title: "Kanidm Admin", Size: ui.Size{W: 1000, H: 700}, Root: root, Icon: app.Icon(), Borderless: true, HitTest: root.HitTest}
+	win := ui.Config{Title: "Kanidm Admin", Size: ui.Size{W: 1000, H: 700}, Root: root, Icon: app.Icon(), AppID: "io.github.demicloud.kanidm-admin", Borderless: true, HitTest: root.HitTest}
 	if os.Getenv("DEMIGLASS_BACKEND") != "tui" {
 		root.Window(&win)
 	}
