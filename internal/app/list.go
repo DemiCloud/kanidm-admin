@@ -214,12 +214,13 @@ func (p *listPage) reload() {
 		return
 	}
 	p.gen, p.loading, p.err = gen, true, ""
+	epoch := p.r.connection()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		rows, err := p.load(ctx, client)
 		p.r.app.Post(func() {
-			if p.client != client || p.gen != gen { // superseded
+			if p.client != client || p.gen != gen || p.r.connection() != epoch { // superseded
 				return
 			}
 			p.loading = false

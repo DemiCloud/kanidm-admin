@@ -60,6 +60,12 @@ type Root struct {
 	ver    string // server version
 	cache  *tokenCache
 	gen    int // bumped after a change, so pages reload; UI goroutine only
+	// epoch counts connects and disconnects: an answer asked for in an
+	// earlier one is not for what is on screen. Guarded by mu.
+	epoch int
+
+	bar     ui.StatusBar
+	caption string // window title as last set; UI goroutine only
 
 	history []*change // for undo; UI goroutine only
 	own     ownSaves  // what saves replaced, to tell them from other admins'
@@ -91,6 +97,8 @@ func (r *Root) snapshot() (name string, st state, msg string) {
 func (r *Root) Connect(cl config.Cluster) {
 	client, err := r.connect(cl)
 	r.mu.Lock()
+	r.epoch++
+	epoch := r.epoch
 	r.active, r.client, r.who, r.write, r.ver = cl.Name, client, "", false, ""
 	if err != nil {
 		r.st, r.msg = failed, err.Error()
@@ -117,14 +125,22 @@ func (r *Root) Connect(cl config.Cluster) {
 			}
 			r.st, r.msg = ready, ""
 			r.mu.Unlock()
-			go r.resume(client)
+			go r.resume(client, epoch)
 		})
 	}()
+}
+
+// connection identifies the current connect, for connection() != then.
+func (r *Root) connection() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.epoch
 }
 
 // Disconnect drops the active cluster.
 func (r *Root) Disconnect() {
 	r.mu.Lock()
+	r.epoch++
 	r.active, r.client, r.st, r.msg, r.who, r.write, r.ver = "", nil, idle, "", "", false, ""
 	r.mu.Unlock()
 }

@@ -115,7 +115,11 @@ func (r *Root) statusLines(active string, now time.Time) []string {
 	if active == "" || name != active {
 		return []string{"Not connected"}
 	}
-	lines := []string{"Cluster: " + name, "Server: " + st.String()}
+	lines := []string{"Cluster: " + name}
+	if cl, ok := r.cfg.Cluster(name); ok && cl.Environment != "" {
+		lines = append(lines, "Environment: "+cl.Environment)
+	}
+	lines = append(lines, "Server: "+st.String())
 	if msg != "" {
 		lines = append(lines, msg)
 	}

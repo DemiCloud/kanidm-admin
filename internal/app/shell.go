@@ -60,7 +60,11 @@ func (r *Root) Draw(c *ui.Canvas, rect ui.Rect) {
 			bar.X+c.Cols(8, 1), bar.Y+(bar.H-c.LineHeight(14, true))/2, 14, true, ui.RGBA{R: 255, G: 255, B: 255, A: 255})
 		top += bar.H
 	}
-	r.tabs.Draw(c, ui.Rect{X: rect.X, Y: rect.Y + top, W: rect.W, H: rect.H - top})
+	r.updateBar()
+	bottom := r.bar.Height(c)
+	r.tabs.Draw(c, ui.Rect{X: rect.X, Y: rect.Y + top, W: rect.W, H: rect.H - top - bottom})
+	r.bar.Draw(c, ui.Rect{X: rect.X, Y: rect.Y + rect.H - bottom, W: rect.W, H: bottom})
+	r.updateTitle()
 	r.saveState()
 }
 
@@ -119,10 +123,16 @@ func (r *Root) fileMenu() []ui.MenuItem {
 	var conn []ui.MenuItem
 	for _, cl := range r.cfg.Clusters {
 		cl := cl
-		it := ui.MenuItem{Label: cl.Name, Do: func() { r.Connect(cl) }}
+		// The dot is the cluster's colour; without one, the active one's state.
+		it := ui.MenuItem{Label: r.clusterLabel(cl.Name), Do: func() { r.Connect(cl) }, Dot: colourOf(cl.Colour)}
 		if cl.Name == active {
 			it.Label = fmt.Sprintf("%s (%s)", cl.Name, st)
-			it.Dot = st.dot()
+			if cl.Environment != "" {
+				it.Label = fmt.Sprintf("%s (%s, %s)", cl.Name, cl.Environment, st)
+			}
+			if it.Dot.A == 0 {
+				it.Dot = st.dot()
+			}
 		}
 		conn = append(conn, it)
 	}

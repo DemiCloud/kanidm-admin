@@ -81,13 +81,19 @@ func (r *Root) record(cluster, what string, do reversible, done func()) {
 		if errors.Is(err, errNoUndo) {
 			lost, err = true, nil
 		}
+		if err == nil && back != nil {
+			// Not left to done, which is skipped after a switch of cluster.
+			made := &change{cluster: cluster, what: what, back: back}
+			r.app.Post(func() {
+				// The cluster may have been edited or removed while this ran.
+				if now, _ := r.cfg.Cluster(cluster); now.URL == at.URL {
+					r.history = append(r.history, made)
+					r.history = r.history[max(0, len(r.history)-historyLimit):]
+				}
+			})
+		}
 		return err
 	}, func() {
-		// The cluster may have been edited or removed while this ran.
-		if now, _ := r.cfg.Cluster(cluster); back != nil && now.URL == at.URL {
-			r.history = append(r.history, &change{cluster: cluster, what: what, back: back})
-			r.history = r.history[max(0, len(r.history)-historyLimit):]
-		}
 		if lost {
 			r.app.Toast(what + ": saved, but cannot be undone")
 		}

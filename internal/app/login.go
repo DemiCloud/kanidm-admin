@@ -98,16 +98,25 @@ func authenticate(ctx context.Context, c *kanidm.Client, user, pass, code string
 // login opens the sign-in dialog. privileged asks for a write session.
 // done runs on the UI goroutine after a successful sign-in.
 func (r *Root) login(privileged bool, done func()) {
-	title, note := "Sign in", ""
+	title, note := "Sign in", r.onActive("Cluster: ")
 	if privileged {
-		title, note = "Enter write mode", "Signed in. Enter credentials again to allow changes."
+		title, note = "Enter write mode"+r.onActive(" on "), "Signed in. Enter credentials again to allow changes."
 	}
 	r.signIn(title, note, privileged, done)
 }
 
+// onActive names the active cluster after prefix, or is "" without one.
+func (r *Root) onActive(prefix string) string {
+	if name, _, _ := r.snapshot(); name != "" {
+		return prefix + r.clusterLabel(name)
+	}
+	return ""
+}
+
 // expired is login for a session the server no longer accepts.
 func (r *Root) expired(done func()) {
-	r.signIn("Session expired", "Sign in again to continue.", false, done)
+	note := "Sign in again to continue." + r.onActive("\nCluster: ")
+	r.signIn("Session expired", note, false, done)
 }
 
 func (r *Root) signIn(title, note string, privileged bool, done func()) {
@@ -121,6 +130,7 @@ func (r *Root) signIn(title, note string, privileged bool, done func()) {
 	otp := text("One-time code", "", "only if enabled")
 	user, pass, code := &name.field, &secret.field, &otp.field
 	assert := r.assert
+	epoch := r.connection()
 	form := &formView{inputs: []*input{name, secret, otp}, note: note}
 	if user.Text != "" {
 		form.first = 1
@@ -135,8 +145,13 @@ func (r *Root) signIn(title, note string, privileged bool, done func()) {
 			return
 		}
 		r.mu.Lock()
-		client := r.client
+		client, now := r.client, r.epoch
 		r.mu.Unlock()
+		if now != epoch {
+			d.Close()
+			r.app.Alert(title, clusterChanged)
+			return
+		}
 		if client == nil {
 			d.Close()
 			return
@@ -160,6 +175,10 @@ func (r *Root) signIn(title, note string, privileged bool, done func()) {
 			r.app.Post(func() {
 				closePhone()
 				if cancelled {
+					return
+				}
+				if r.connection() != epoch { // the token is for the cluster left
+					d.Close()
 					return
 				}
 				busy = false
@@ -334,17 +353,24 @@ func (r *Root) Reauth(err error, retry func()) bool {
 
 // resume runs once the server answers: use a token already held (flag or
 // cache) if it still works, else ask the user to sign in.
-func (r *Root) resume(client *kanidm.Client) {
+func (r *Root) resume(client *kanidm.Client, epoch int) {
 	tok := client.Token()
 	r.mu.Lock()
-	name, key, cache := r.active, r.cacheKey(), r.cache
+	now, key, cache := r.epoch, r.cacheKey(), r.cache
 	r.mu.Unlock()
+	if now != epoch {
+		return
+	}
 	if tok == "" && cache != nil {
 		tok = cache.Get(key)
 		client = client.WithToken(tok)
 	}
 	if tok == "" {
-		r.app.Post(func() { r.login(false, nil) })
+		r.app.Post(func() {
+			if r.connection() == epoch {
+				r.login(false, nil)
+			}
+		})
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -352,7 +378,7 @@ func (r *Root) resume(client *kanidm.Client) {
 	self, err := client.Self(ctx)
 	r.app.Post(func() {
 		r.mu.Lock()
-		if r.active != name {
+		if r.epoch != epoch {
 			r.mu.Unlock()
 			return
 		}

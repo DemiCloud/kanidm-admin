@@ -85,10 +85,12 @@ func (r *Root) generateSyncToken(cluster string, e kanidm.Entry) {
 				return "Enter a label."
 			}
 			var token string
-			r.run(cluster, "Generate sync token", true, func(ctx context.Context, c *kanidm.Client) (err error) {
+			r.mint(cluster, "Generate sync token", true, func(ctx context.Context, c *kanidm.Client) (err error) {
 				token, err = c.NewSyncToken(ctx, uuid, l)
 				return err
-			}, func() { r.reveal("Sync token of "+name, "token", token, "It is shown only now.") })
+			}, func() {
+				r.reveal("Sync token of "+name+" on "+r.clusterLabel(cluster), "token", token, "It is shown only now.")
+			})
 			return ""
 		}, label)
 	}

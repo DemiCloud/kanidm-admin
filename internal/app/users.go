@@ -526,12 +526,13 @@ func (r *Root) resetLink(cluster string, e kanidm.Entry) {
 			return err.Error()
 		}
 		var tok kanidm.ResetToken
-		r.run(cluster, "Create reset link", false, func(ctx context.Context, c *kanidm.Client) (err error) {
+		base := r.globalURL(cluster) // the cluster may be edited meanwhile
+		r.mint(cluster, "Create reset link", false, func(ctx context.Context, c *kanidm.Client) (err error) {
 			tok, err = c.ResetIntent(ctx, e.Get("uuid"), ttl)
 			return err
 		}, func() {
-			link := r.globalURL(cluster) + "/ui/reset?token=" + url.QueryEscape(tok.Token)
-			r.reveal("Reset link for "+e.Get("name"), "link", link,
+			link := base + "/ui/reset?token=" + url.QueryEscape(tok.Token)
+			r.reveal("Reset link for "+e.Get("name")+" on "+r.clusterLabel(cluster), "link", link,
 				"Send this to "+e.Get("name")+" privately: the link can set the account's credentials. Expires "+unixTime(tok.Expiry)+".")
 		})
 		return ""
@@ -609,10 +610,12 @@ func (r *Root) apiTokens(cluster string, now func() kanidm.Entry) *manager {
 				}
 				var secret string
 				rw := write.sw.On
-				r.run(cluster, "Create API token", true, func(ctx context.Context, c *kanidm.Client) (err error) {
+				r.mint(cluster, "Create API token", true, func(ctx context.Context, c *kanidm.Client) (err error) {
 					secret, err = c.NewAPIToken(ctx, id, l, unix, rw)
 					return err
-				}, func() { r.reveal("API token "+l, "token", secret, "Shown only once. Store it now.") })
+				}, func() {
+					r.reveal("API token "+l+" on "+r.clusterLabel(cluster), "token", secret, "Shown only once. Store it now.")
+				})
 				return ""
 			}, label, expiry, write)
 		},
@@ -698,10 +701,12 @@ func (r *Root) generatePassword(cluster string, e kanidm.Entry, question string)
 	name := e.Get("name")
 	r.app.ConfirmDanger("Generate password", question, "Generate", func() {
 		var secret string
-		r.run(cluster, "Generate password", true, func(ctx context.Context, c *kanidm.Client) (err error) {
+		r.mint(cluster, "Generate password", true, func(ctx context.Context, c *kanidm.Client) (err error) {
 			secret, err = c.GeneratePassword(ctx, e.Get("uuid"))
 			return err
-		}, func() { r.reveal("Password of "+name, "password", secret, "Shown only once. Store it now.") })
+		}, func() {
+			r.reveal("Password of "+name+" on "+r.clusterLabel(cluster), "password", secret, "Shown only once. Store it now.")
+		})
 	})
 }
 

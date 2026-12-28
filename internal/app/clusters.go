@@ -80,8 +80,11 @@ func (r *Root) editCluster(name string) {
 	nodes := tags("Nodes", "optional host names", nil).help("Replica servers behind the URL.")
 	nodes.multi.SetValues(hostsOf(old))
 	ca := text("CA file", old.CA, "optional PEM, for a private CA")
+	env := text("Environment", old.Environment, "optional, such as production")
+	colour := choice("Colour", old.Colour, colourNames())
 	r.form(title, "Save", func() string {
-		cl := config.Cluster{Name: n.val(), URL: strings.TrimRight(u.val(), "/"), Nodes: nodes.multi.Values(), CA: ca.val()}
+		cl := config.Cluster{Name: n.val(), URL: strings.TrimRight(u.val(), "/"), Nodes: nodes.multi.Values(), CA: ca.val(),
+			Environment: env.val(), Colour: colour.val()}
 		if cl.Name == "" || !config.IsHTTPS(cl.URL) {
 			return "A name and an https:// URL are required."
 		}
@@ -114,11 +117,18 @@ func (r *Root) editCluster(name string) {
 			r.forgetHistory(old.Name)
 		}
 		active, _, _ := r.snapshot()
-		if (active == "" && !existing) || (existing && active == old.Name) {
+		if (active == "" && !existing) || (existing && active == old.Name && !onlyLooks(old, cl)) {
 			r.Connect(cl)
 		}
 		return ""
-	}, n, u, nodes, ca)
+	}, n, u, nodes, ca, env, colour)
+}
+
+// onlyLooks reports whether an edit changed how a cluster is shown and nothing
+// about how it is reached, so that the session can stay.
+func onlyLooks(old, cl config.Cluster) bool {
+	looks := old.Environment != cl.Environment || old.Colour != cl.Colour
+	return looks && old.Name == cl.Name && old.URL == cl.URL && old.CA == cl.CA && slices.Equal(old.Nodes, cl.Nodes)
 }
 
 func (r *Root) removeCluster(name string) {

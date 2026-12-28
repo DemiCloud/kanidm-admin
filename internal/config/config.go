@@ -25,6 +25,9 @@ type Cluster struct {
 	URL   string   `toml:"url"` // global URL: identity, links, clipboard
 	Nodes []string `toml:"nodes,omitempty"`
 	CA    string   `toml:"ca,omitempty"` // PEM bundle; relative to the config dir
+	// Environment and Colour tell clusters apart on screen.
+	Environment string `toml:"environment,omitempty"` // such as "production"
+	Colour      string `toml:"colour,omitempty"`      // "red", "green", ...
 }
 
 // GUI is the [gui] table, named as DemiGlass apps name it.

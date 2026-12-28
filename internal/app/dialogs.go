@@ -14,6 +14,9 @@ import (
 	"github.com/DemiCloud/kanidm-admin/internal/kanidm"
 )
 
+// clusterChanged is shown when an action was meant for another connection.
+const clusterChanged = "The cluster changed; nothing was sent."
+
 // noAnswer is shown for a write that the server may or may not have applied.
 const noAnswer = "No answer from the server; the change may have been applied. Check before trying again."
 
@@ -24,23 +27,44 @@ type call func(ctx context.Context, c *kanidm.Client) error
 // the active cluster is no longer the one the action was chosen on, asks for
 // write mode or a new sign-in when the server wants one and tries again, and
 // shows any other failure. changes reloads the pages afterwards, as does a
-// failure that may have changed something.
+// failure that may have changed something. An answer that arrives after the
+// cluster was switched only reports what was written; done is not called.
 func (r *Root) run(cluster, what string, changes bool, fn call, done func()) {
+	r.send(cluster, what, changes, fn, done, false)
+}
+
+// mint is run for a request that makes a secret which cannot be read again:
+// show is called even after a switch of cluster, so it must do nothing but
+// show the secret, naming the cluster it belongs to.
+func (r *Root) mint(cluster, what string, changes bool, fn call, show func()) {
+	r.send(cluster, what, changes, fn, show, true)
+}
+
+// send is run; keep calls done after a switch of cluster too.
+func (r *Root) send(cluster, what string, changes bool, fn call, done func(), keep bool) {
 	active, client := r.signedIn()
 	switch {
 	case active != cluster:
-		r.app.Alert(what, "The cluster changed; nothing was sent.")
+		r.app.Alert(what, clusterChanged)
 		return
 	case client == nil:
 		r.app.Alert(what, "Not signed in.")
 		return
 	}
-	retry := func() { r.run(cluster, what, changes, fn, done) }
+	epoch := r.connection()
+	retry := func() { r.send(cluster, what, changes, fn, done, keep) }
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		err := fn(ctx, client)
 		r.app.Post(func() {
+			if r.connection() != epoch {
+				r.report(cluster, what, changes, err)
+				if keep && err == nil {
+					done()
+				}
+				return
+			}
 			var e *kanidm.Error
 			switch {
 			case err == nil:
@@ -72,6 +96,27 @@ func (r *Root) run(cluster, what string, changes bool, fn call, done func()) {
 			}
 		})
 	}()
+}
+
+// report tells how a request sent to a cluster since left has ended. It
+// touches no view and sends nothing.
+func (r *Root) report(cluster, what string, changes bool, err error) {
+	on := r.clusterLabel(cluster)
+	switch {
+	case err == nil:
+		if changes {
+			r.app.Toast(what + ": done on " + on)
+		}
+	case errors.Is(err, kanidm.ErrUnknown):
+		msg := noAnswer
+		var p *partial
+		if errors.As(err, &p) {
+			msg = err.Error()
+		}
+		r.app.Alert(what+" unconfirmed on "+on, msg)
+	case changes:
+		r.app.Alert(what+" failed on "+on, err.Error())
+	}
 }
 
 // canWrite reports whether the session is already in write mode, so that a
