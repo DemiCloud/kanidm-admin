@@ -18,6 +18,15 @@ const (
 	diagnosticMax = 20 // newest failures in a diagnostic report
 )
 
+// storageStatus is the status line under the log.
+var storageStatus = map[logStorage]string{
+	logOpening: "Storage: checking",
+	logKept:    "Storage: persistent (encrypted)",
+	logMemory:  "Storage: not persistent (no keyring)",
+	logNoDir:   "Storage: not persistent",
+	logUnsaved: "Storage: not persistent (save failed)",
+}
+
 // logView is the Application Log tab.
 type logView struct {
 	r       *Root
@@ -79,11 +88,11 @@ func (v *logView) Draw(c *ui.Canvas, body ui.Rect) {
 	}
 	x += c.Button("Export…", x, y, 0, export) + gap
 	x += c.Button("Clear", x, y, 0, clear) + gap
-	if _, storage := v.r.log.state(); storage == logMemory || storage == logNoDir {
-		c.Text("Kept in memory only.", x, y+c.Rows(8, 0), 14, false, c.Theme().Text)
-	}
 	top := y + c.RowHeight() + c.Rows(8, 0)
-	v.table.Draw(c, ui.Rect{X: body.X, Y: top, W: body.W, H: body.Y + body.H - top})
+	bottom := body.Y + body.H - c.RowHeight()
+	v.table.Draw(c, ui.Rect{X: body.X, Y: top, W: body.W, H: bottom - top})
+	_, storage := v.r.log.state()
+	c.Text(storageStatus[storage], body.X+pad, bottom+c.Rows(8, 0), 14, false, c.Theme().Text)
 }
 
 // Event implements ui.View.
@@ -170,7 +179,7 @@ func (r *Root) diagnosticReport(backend string) string {
 	}
 	_, storage := r.log.state()
 	keyring := map[logStorage]string{logOpening: "unknown", logKept: "available",
-		logMemory: "unavailable", logNoDir: "not used"}[storage]
+		logMemory: "unavailable", logNoDir: "not used", logUnsaved: "save failed"}[storage]
 	var b strings.Builder
 	fmt.Fprintf(&b, "Kanidm Admin %s\nOS: %s/%s\nBackend: %s\nServer version: %s\nKeyring: %s\n\nRecent errors:\n",
 		version, runtime.GOOS, runtime.GOARCH, backend, ver, keyring)

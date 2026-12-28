@@ -66,6 +66,7 @@ const (
 	logKept                      // encrypted on disk
 	logMemory                    // no keyring
 	logNoDir                     // no state directory given
+	logUnsaved                   // the last save failed
 )
 
 // appLog holds the newest logLimit events and keeps them, encrypted, on a
@@ -154,10 +155,18 @@ func (l *appLog) save() {
 	if err != nil {
 		return
 	}
-	if store.Set(logKey, data) != nil {
-		l.mu.Lock()
+	err = store.Set(logKey, data)
+	l.mu.Lock()
+	storage := logKept
+	if err != nil {
+		storage = logUnsaved
 		l.dirty = true // tried again with the next event
-		l.mu.Unlock()
+	}
+	changed := l.storage != storage
+	l.storage = storage
+	l.mu.Unlock()
+	if changed {
+		l.notify()
 	}
 }
 

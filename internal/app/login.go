@@ -174,7 +174,14 @@ func (r *Root) signIn(title, note string, privileged bool, done func()) {
 			defer cancel()
 			start := time.Now()
 			tok, err := authenticate(ctx, client, u, p, c, privileged, assert, prompts)
-			r.logSignIn(on, epoch, u, privileged, time.Since(start), err)
+			took, account := time.Since(start), u
+			if err == nil {
+				// Logged as the server names the account, like every other event.
+				if self, selfErr := client.WithToken(tok).Self(ctx); selfErr == nil {
+					account = self.SPN
+				}
+			}
+			r.logSignIn(on, epoch, account, privileged, took, err)
 			r.app.Post(func() {
 				closePhone()
 				if cancelled {
