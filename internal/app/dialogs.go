@@ -40,7 +40,8 @@ func (r *Root) mint(cluster, what string, changes bool, fn call, show func()) {
 	r.send(cluster, what, changes, fn, show, true)
 }
 
-// send is run; keep calls done after a switch of cluster too.
+// send is run; keep calls done after a switch of cluster too. After a sign
+// out, only what was written is reported.
 func (r *Root) send(cluster, what string, changes bool, fn call, done func(), keep bool) {
 	active, client := r.signedIn()
 	switch {
@@ -52,6 +53,8 @@ func (r *Root) send(cluster, what string, changes bool, fn call, done func(), ke
 		return
 	}
 	epoch := r.connection()
+	key := r.keyOf(cluster)
+	outs := r.outs[key]
 	retry := func() { r.send(cluster, what, changes, fn, done, keep) }
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -63,9 +66,13 @@ func (r *Root) send(cluster, what string, changes bool, fn call, done func(), ke
 			r.logFailure(cluster, epoch, what, time.Since(start), err)
 		}
 		r.app.Post(func() {
-			if r.connection() != epoch {
+			out := r.outs[key] != outs
+			if out && changes {
+				r.gen++ // for whoever has signed in again since
+			}
+			if out || r.connection() != epoch {
 				r.report(cluster, what, changes, err)
-				if keep && err == nil {
+				if keep && !out && err == nil {
 					done()
 				}
 				return

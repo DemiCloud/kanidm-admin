@@ -277,6 +277,10 @@ func (r *Root) signOut() {
 	delete(r.earlier, key)
 	r.mu.Unlock()
 	// Nothing of this session is left for the next one to see or undo.
+	if r.outs == nil {
+		r.outs = map[string]int{}
+	}
+	r.outs[key]++
 	r.managers = nil
 	r.history = slices.DeleteFunc(r.history, func(c *change) bool { return c.cluster == active })
 	go func() {
@@ -412,9 +416,12 @@ func (r *Root) resume(client *kanidm.Client, epoch int) {
 
 // cacheKey identifies the active cluster in the token cache by its URL, so
 // renaming a cluster in the config keeps its session. Caller holds r.mu.
-func (r *Root) cacheKey() string {
-	if cl, ok := r.cfg.Cluster(r.active); ok {
+func (r *Root) cacheKey() string { return r.keyOf(r.active) }
+
+// keyOf is cacheKey for the named cluster.
+func (r *Root) keyOf(cluster string) string {
+	if cl, ok := r.cfg.Cluster(cluster); ok {
 		return cl.URL
 	}
-	return r.active
+	return cluster
 }

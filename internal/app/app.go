@@ -74,6 +74,9 @@ type Root struct {
 	// earlier holds sessions this run replaced, such as the read-only one
 	// behind write mode, by cacheKey, for signOut to end. Guarded by mu.
 	earlier map[string][]string
+	// outs counts sign outs, by cacheKey: what was asked for before one must
+	// not show a secret or become undoable after it. UI goroutine only.
+	outs map[string]int
 
 	prefs prefs // UI goroutine only
 	saved prefs // as last read or written

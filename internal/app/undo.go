@@ -76,6 +76,8 @@ func (r *Root) record(cluster, what string, do reversible, done func()) {
 	var back call
 	lost := false
 	at, _ := r.cfg.Cluster(cluster)
+	key := r.keyOf(cluster)
+	outs := r.outs[key]
 	r.run(cluster, what, true, func(ctx context.Context, c *kanidm.Client) (err error) {
 		back, err = do(ctx, c)
 		if errors.Is(err, errNoUndo) {
@@ -86,7 +88,7 @@ func (r *Root) record(cluster, what string, do reversible, done func()) {
 			made := &change{cluster: cluster, what: what, back: back}
 			r.app.Post(func() {
 				// The cluster may have been edited or removed while this ran.
-				if now, _ := r.cfg.Cluster(cluster); now.URL == at.URL {
+				if now, _ := r.cfg.Cluster(cluster); now.URL == at.URL && r.outs[key] == outs {
 					r.history = append(r.history, made)
 					r.history = r.history[max(0, len(r.history)-historyLimit):]
 				}
