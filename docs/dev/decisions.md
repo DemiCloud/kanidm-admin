@@ -45,7 +45,7 @@ Edit > Undo (Ctrl+Z) reverses writes made in this run; the list is not saved, so
 
 ## Application log
 
-The app logs its own writes, sign-ins, sign-outs and errors as JSON events (newest 1000) in `state/log.bin`, encrypted like saved sessions, memory only without a keyring, never in plain text except by Export. Successful reads are not logged.
+The app logs its own writes, sign-ins, sign-outs and errors as JSON events (newest 1000) in `state/log.bin`, encrypted like saved sessions, memory only without a keyring, never in plain text except by Export. Successful reads are not logged. There is one log for all clusters; sign-out keeps it, and it has no age limit.
 
 No free text from outside goes in. An error is a code from a fixed set (HTTP status, the server's error code only if it looks like one, a network or certificate class); messages are not copied, since they quote URLs, file paths, answers and typed values. Paths lose queries, SSH key tags and anything like a token. The username of a sign-in is recorded only once the server has accepted it, as it may be a password typed in the wrong field. The diagnostic report further replaces every name in a path and leaves out clusters, accounts and operation labels.
 
