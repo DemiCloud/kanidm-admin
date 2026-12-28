@@ -81,8 +81,12 @@ func (r *Root) updateBar() {
 		{Text: account},
 		{Text: mode, Live: true},
 	}
-	if text := r.persistence().barText(); text != "" {
-		r.bar.Sections = append(r.bar.Sections, ui.StatusSection{Text: text, Live: true})
+	if p := r.persistence(); p.barText() != "" {
+		sec := ui.StatusSection{Text: p.barText(), Live: true}
+		if p == persistEncrypted {
+			sec.Fill = colourOf("green")
+		}
+		r.bar.Sections = append(r.bar.Sections, sec)
 	}
 	r.mu.Lock()
 	ver := r.ver
