@@ -81,6 +81,13 @@ func (r *Root) updateBar() {
 		{Text: account},
 		{Text: mode, Live: true},
 	}
+	r.mu.Lock()
+	ver := r.ver
+	r.mu.Unlock()
+	if untested(ver) {
+		r.bar.Sections = append(r.bar.Sections, ui.StatusSection{Text: untestedText, Live: true,
+			Tip: "Kanidm " + ver})
+	}
 }
 
 // updateTitle names the active cluster in the window's title.

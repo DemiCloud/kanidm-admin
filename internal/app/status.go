@@ -104,7 +104,7 @@ type probed struct {
 // nodeStatus is a node's probe result as words.
 func nodeStatus(st state, ver string) string {
 	if ver != "" {
-		return st.String() + " (" + ver + ")"
+		return st.String() + " (" + versionLabel(ver) + ")"
 	}
 	return st.String()
 }
@@ -127,7 +127,7 @@ func (r *Root) statusLines(active string, now time.Time) []string {
 	who, write, ver, client := r.who, r.write, r.ver, r.client
 	r.mu.Unlock()
 	if ver != "" {
-		lines = append(lines, "Version: "+ver)
+		lines = append(lines, "Version: "+versionLabel(ver))
 	}
 	if who != "" {
 		lines = append(lines, "Signed in: "+who)

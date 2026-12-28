@@ -127,6 +127,7 @@ details and the limits.
 
 - [User guide](https://github.com/DemiCloud/kanidm-admin/wiki)
 - [Developer notes](docs/dev)
+- [Contributing](CONTRIBUTING.md), [support](SUPPORT.md) and [security policy](SECURITY.md)
 
 ## License
 
