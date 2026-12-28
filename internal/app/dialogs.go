@@ -105,10 +105,17 @@ func (r *Root) send(cluster, what string, changes bool, fn call, done func(), ke
 	}()
 }
 
+// writeError marks the failure of a write that is not run as a change, so that
+// it is still reported after a switch of cluster.
+type writeError struct{ error }
+
+func (e writeError) Unwrap() error { return e.error }
+
 // report tells how a request sent to a cluster since left has ended. It
 // touches no view and sends nothing.
 func (r *Root) report(cluster, what string, changes bool, err error) {
 	on := r.clusterLabel(cluster)
+	var write writeError
 	switch {
 	case err == nil:
 		if changes {
@@ -121,7 +128,7 @@ func (r *Root) report(cluster, what string, changes bool, err error) {
 			msg = err.Error()
 		}
 		r.app.Alert(what+" unconfirmed on "+on, msg)
-	case changes:
+	case changes || errors.As(err, &write):
 		r.app.Alert(what+" failed on "+on, err.Error())
 	}
 }

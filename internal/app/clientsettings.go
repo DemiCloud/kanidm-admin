@@ -141,7 +141,7 @@ func (r *Root) claimMaps(cluster string, e kanidm.Entry) *manager {
 	// Setting a group's values replaces them, so an edit needs no removal first.
 	save := func(claim, group string, values []string, join string, listed []item) {
 		k := claimCheck(cluster, uuid, claim, group, values, join, listed)
-		r.record(cluster, "Set claim map", claimMapChange(uuid, claim, group, r.guard(k, func(ctx context.Context, c *kanidm.Client) error {
+		r.record(cluster, "Set claim map on "+name, claimMapChange(uuid, claim, group, r.guard(k, func(ctx context.Context, c *kanidm.Client) error {
 			if err := c.SetClaimMap(ctx, name, claim, group, values); err != nil || join == "" {
 				return err
 			}
@@ -180,7 +180,7 @@ func (r *Root) claimMaps(cluster string, e kanidm.Entry) *manager {
 		func(key string) {
 			claim, group, _ := strings.Cut(key, " ")
 			r.app.ConfirmDanger("Remove claim map", "Remove "+claim+" for "+group+" from "+name+" on "+cluster+"?", "Remove", func() {
-				r.record(cluster, "Remove claim map", claimMapChange(uuid, claim, group, func(ctx context.Context, c *kanidm.Client) error {
+				r.record(cluster, "Remove claim map from "+name, claimMapChange(uuid, claim, group, func(ctx context.Context, c *kanidm.Client) error {
 					return c.DeleteClaimMap(ctx, name, claim, group)
 				}), nil)
 			})

@@ -203,7 +203,7 @@ func TestLogTab(t *testing.T) {
 		}
 	}
 	s.Frame()
-	for _, want := range []string{"Delete alice", storageStatus[logMemory]} {
+	for _, want := range []string{"Delete alice", "Not encrypted"} {
 		if !s.Has(want) {
 			t.Fatalf("no %q\n%s", want, s.Dump())
 		}

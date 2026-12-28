@@ -61,7 +61,7 @@ func (r *Root) messageList(cluster string) *manager {
 			}}}
 		}
 		return []ui.MenuItem{{Label: "Mark as Sent", Do: func() {
-			r.app.Confirm("Mark as sent", "Mark this message as sent on "+cluster+"? It will not be delivered.", "Mark as sent", func() {
+			r.app.Confirm("Mark as sent", "Mark this message as sent on "+cluster+"? It will not be delivered. It cannot be undone.", "Mark as sent", func() {
 				change("Mark as sent", func(ctx context.Context, c *kanidm.Client) error { return c.MarkSent(ctx, id) })
 			})
 		}}}

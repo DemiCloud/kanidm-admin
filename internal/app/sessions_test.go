@@ -25,20 +25,29 @@ func TestSessions(t *testing.T) {
 		name, row string // a cell of the row to revoke
 		id        string
 		own       bool
+		left      bool // the cluster is left before the server refuses
 	}{
-		{"another", "Read/Write", "other", false},
-		{"own", "This session", "mine", true},
+		{"another", "Read/Write", "other", false, false},
+		{"own", "This session", "mine", true, false},
+		{"refused after leaving", "Read/Write", "other", false, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var mu sync.Mutex
 			var deleted string
+			release := make(chan struct{})
 			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				mu.Lock()
 				defer mu.Unlock()
 				switch {
 				case r.Method == http.MethodDelete:
 					deleted = r.URL.Path
+					if tt.left {
+						mu.Unlock()
+						<-release
+						mu.Lock()
+						w.WriteHeader(http.StatusBadRequest)
+					}
 				case r.URL.Path == "/status":
 					w.Write([]byte("true"))
 				case deleted != "" && tt.own:
@@ -113,6 +122,12 @@ func TestSessions(t *testing.T) {
 				t.Errorf("deleted %q, want %q", deleted, want)
 			}
 			mu.Unlock()
+			if tt.left {
+				root.Disconnect()
+				close(release)
+				has("Revoke session failed on test")
+				return
+			}
 			if tt.own {
 				has("Session expired")
 				return

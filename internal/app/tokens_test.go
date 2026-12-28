@@ -42,7 +42,7 @@ func TestTokenCache(t *testing.T) {
 		for _, tc := range tests {
 			t.Run(name+"/"+tc.name, func(t *testing.T) {
 				fakeKeyring(t, keyring)
-				c := newTokenCache(t.TempDir())
+				c := newTokenCache(t.TempDir(), nil)
 				for _, p := range tc.puts {
 					if err := c.Put(p[0], p[1]); err != nil {
 						t.Fatal(err)

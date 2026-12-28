@@ -321,7 +321,7 @@ func TestSetTokenCaching(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			fakeKeyring(t, nil)
 			root, s, _ := signedInSim(t, "", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("[]")) })
-			root.cache = newTokenCache(t.TempDir())
+			root.cache = newTokenCache(t.TempDir(), nil)
 			root.setToken(tt.token, tt.write)
 			s.Frame()
 			if got, want := s.Has("Sign-in not saved"), !tt.write && !tt.cached; got != want {

@@ -209,8 +209,12 @@ func (o *overview) sections(now time.Time) []section {
 	if known {
 		server.facts = append(server.facts, o.certificate(cl, now)...)
 	}
+	data, known := r.persistence().card()
 	if o.client == nil {
-		return []section{server}
+		if !known {
+			return []section{server}
+		}
+		return []section{server, data}
 	}
 
 	me := section{"Signed in", glyphBadge, []fact{{label: "Account", value: who}}}
@@ -235,6 +239,9 @@ func (o *overview) sections(now time.Time) []section {
 		me.facts = append(me.facts, fact{label: label, value: name})
 	}
 	out := []section{server, me}
+	if known {
+		out = append(out, data)
+	}
 	if s, ok := o.expiry(now); ok {
 		out = append([]section{s}, out...)
 	}
@@ -370,27 +377,42 @@ func (o *overview) Draw(c *ui.Canvas, rect ui.Rect) {
 		k := ui.Card{Title: s.title, Image: s.icon}
 		return k.Height(c, h)
 	}
-	// Wide enough: the cards side by side and equally tall, otherwise stacked.
-	// The expiry card, if any, is above them and takes the whole width.
+	// Wide enough: two columns ending level, the first card on the left and the
+	// rest on the right; otherwise stacked. The expiry card, if any, is above
+	// them and takes the whole width.
 	first := 0
 	if sections[0].title == expiryTitle {
 		first = 1
 	}
-	two := len(sections)-first == 2 && rect.W >= c.Cols(760, 76)
+	two := len(sections)-first >= 2 && rect.W >= c.Cols(760, 76)
 	half, tallest := (w-gapX)/2, int32(0)
 	if two {
-		tallest = max(height(sections[first]), height(sections[first+1]))
+		right := -gapY
+		for _, s := range sections[first+1:] {
+			right += height(s) + gapY
+		}
+		tallest = max(height(sections[first]), right)
 	}
+	var top, next int32 // of the columns, and the next card on the right
 	for i, s := range sections {
-		cx, cw, ch := x, w, height(s)
-		paired := two && i >= first
-		if paired {
-			cx, cw, ch = x+int32(i-first)*(half+gapX), half, tallest
+		cx, cy, cw, ch := x, y, w, height(s)
+		switch {
+		case !two || i < first:
+			y += ch + gapY
+		case i == first:
+			top, next = y, y
+			cw, ch = half, tallest
+		default:
+			cx, cy, cw = x+half+gapX, next, half
+			if i == len(sections)-1 {
+				ch = top + tallest - next
+			}
+			next += ch + gapY
 		}
 		k := ui.Card{Title: s.title, Image: s.icon}
-		in := k.Draw(c, ui.Rect{X: cx, Y: y, W: cw, H: max(min(ch, rect.Y+rect.H-y), 0)})
+		in := k.Draw(c, ui.Rect{X: cx, Y: cy, W: cw, H: max(min(ch, rect.Y+rect.H-cy), 0)})
 		labels := c.Cols(130, 15)
-		cy := in.Y
+		cy = in.Y
 		for _, f := range s.facts {
 			if f.heading {
 				cy += c.Rows(12, 1)
@@ -417,9 +439,6 @@ func (o *overview) Draw(c *ui.Canvas, rect ui.Rect) {
 				c.Text(c.Ellipsize(f.rest, max(room-used, 0), 14, false), vx+used, cy, 14, false, th.Text)
 			}
 			cy += lineHeight(c)
-		}
-		if !paired {
-			y += ch + gapY
 		}
 	}
 }

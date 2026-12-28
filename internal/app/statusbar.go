@@ -81,6 +81,9 @@ func (r *Root) updateBar() {
 		{Text: account},
 		{Text: mode, Live: true},
 	}
+	if text := r.persistence().barText(); text != "" {
+		r.bar.Sections = append(r.bar.Sections, ui.StatusSection{Text: text, Live: true})
+	}
 	r.mu.Lock()
 	ver := r.ver
 	r.mu.Unlock()

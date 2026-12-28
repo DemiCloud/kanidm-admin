@@ -18,15 +18,6 @@ const (
 	diagnosticMax = 20 // newest failures in a diagnostic report
 )
 
-// storageStatus is the status line under the log.
-var storageStatus = map[logStorage]string{
-	logOpening: "Storage: checking",
-	logKept:    "Storage: persistent (encrypted)",
-	logMemory:  "Storage: not persistent (no keyring)",
-	logNoDir:   "Storage: not persistent",
-	logUnsaved: "Storage: not persistent (save failed)",
-}
-
 // logView is the Application Log tab.
 type logView struct {
 	r       *Root
@@ -89,17 +80,14 @@ func (v *logView) Draw(c *ui.Canvas, body ui.Rect) {
 	x += c.Button("Export…", x, y, 0, export) + gap
 	x += c.Button("Clear", x, y, 0, clear) + gap
 	top := y + c.RowHeight() + c.Rows(8, 0)
-	bottom := body.Y + body.H - c.RowHeight()
-	v.table.Draw(c, ui.Rect{X: body.X, Y: top, W: body.W, H: bottom - top})
-	_, storage := v.r.log.state()
-	c.Text(storageStatus[storage], body.X+pad, bottom+c.Rows(8, 0), 14, false, c.Theme().Text)
+	v.table.Draw(c, ui.Rect{X: body.X, Y: top, W: body.W, H: body.Y + body.H - top})
 }
 
 // Event implements ui.View.
 func (v *logView) Event(e ui.Event) bool { return v.table.Event(e) }
 
 func (v *logView) confirmClear() {
-	v.r.app.ConfirmDanger("Clear log", "Delete every entry of this application's log?", "Clear", v.r.log.clear)
+	v.r.app.ConfirmDanger("Clear log", "Delete every entry of this application's log? It cannot be undone.", "Clear", v.r.log.clear)
 }
 
 func (v *logView) export() {

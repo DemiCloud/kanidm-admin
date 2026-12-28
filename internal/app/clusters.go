@@ -181,7 +181,11 @@ func (r *Root) openCache() {
 		r.cache = nil
 	case r.cache == nil:
 		if r.cfg.StateDir != "" {
-			r.cache = newTokenCache(r.cfg.StateDir)
+			var redraw func()
+			if a := r.app; a != nil {
+				redraw = func() { a.Post(func() {}) }
+			}
+			r.cache = newTokenCache(r.cfg.StateDir, redraw)
 		}
 	}
 }

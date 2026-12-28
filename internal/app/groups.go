@@ -89,7 +89,7 @@ func (r *Root) memberList(cluster string, e kanidm.Entry) *manager {
 		func() { r.addMember(cluster, e) },
 		func(member string) {
 			r.app.ConfirmDanger("Remove member", "Remove "+member+" from "+name+" on "+cluster+"?", "Remove", func() {
-				r.record(cluster, "Remove member", attrsChange(kanidm.Group, id, []string{"member"}, func(ctx context.Context, c *kanidm.Client) error {
+				r.record(cluster, "Remove from "+name, attrsChange(kanidm.Group, id, []string{"member"}, func(ctx context.Context, c *kanidm.Client) error {
 					return c.RemoveAttr(ctx, kanidm.Group, id, "member", member)
 				}), nil)
 			})
@@ -115,7 +115,7 @@ func (r *Root) addMember(cluster string, e kanidm.Entry) {
 				if m == "" {
 					return "Choose a member."
 				}
-				r.record(cluster, "Add member", attrsChange(kanidm.Group, id, []string{"member"}, func(ctx context.Context, c *kanidm.Client) error {
+				r.record(cluster, "Add to "+name, attrsChange(kanidm.Group, id, []string{"member"}, func(ctx context.Context, c *kanidm.Client) error {
 					return c.AddAttr(ctx, kanidm.Group, id, "member", m)
 				}), nil)
 				return ""
@@ -176,7 +176,7 @@ func (r *Root) savePolicy(cluster string, e kanidm.Entry, want map[string]string
 		}
 		return err
 	})
-	r.record(cluster, "Set account policy", attrsChange(kanidm.Group, id, slices.Sorted(maps.Keys(want)), write), nil)
+	r.record(cluster, "Set account policy of "+e.Get("name"), attrsChange(kanidm.Group, id, slices.Sorted(maps.Keys(want)), write), nil)
 }
 
 // tree shows which groups contain which. A member of several groups appears

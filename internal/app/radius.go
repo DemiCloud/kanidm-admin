@@ -76,7 +76,7 @@ func (v *radiusView) generate() {
 		return
 	}
 	r.app.ConfirmDanger("Regenerate RADIUS secret", "Issue a new RADIUS secret for "+name+" on "+cluster+
-		"? Devices using the old one stop connecting.", "Regenerate", do)
+		"? Devices using the old one stop connecting. It cannot be undone.", "Regenerate", do)
 }
 
 func (v *radiusView) confirmDelete() {

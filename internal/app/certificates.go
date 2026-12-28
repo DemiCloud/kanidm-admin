@@ -139,17 +139,17 @@ func (r *Root) certificates(cluster string, now func() kanidm.Entry) *manager {
 			}
 			return out, err
 		},
-		func() { r.certificateForm(cluster, id) },
+		func() { r.certificateForm(cluster, id, now().Get("name")) },
 		func(uuid string) {
 			r.app.ConfirmDanger("Remove certificate", "Remove this certificate from "+now().Get("name")+" on "+cluster+"?", "Remove", func() {
-				r.record(cluster, "Remove certificate", removeCertificate(id, uuid), nil)
+				r.record(cluster, "Remove certificate from "+now().Get("name"), removeCertificate(id, uuid), nil)
 			})
 		})
 	m.none = "None, or not visible to this account"
 	return m
 }
 
-func (r *Root) certificateForm(cluster, person string) {
+func (r *Root) certificateForm(cluster, person, name string) {
 	file := text("Certificate file", "", "PEM file")
 	file.browse = func() {
 		r.app.OpenFile(ui.FileDialog{
@@ -174,7 +174,7 @@ func (r *Root) certificateForm(cluster, person string) {
 		if err != nil {
 			return err.Error()
 		}
-		r.record(cluster, "Add certificate", addCertificate(person, cert), nil)
+		r.record(cluster, "Add certificate to "+name, addCertificate(person, cert), nil)
 		return ""
 	}, file)
 }

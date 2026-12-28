@@ -66,7 +66,7 @@ func (r *Root) credentials(cluster string, e kanidm.Entry) *manager {
 			do = func(ctx context.Context, c *kanidm.Client) error { return c.RemovePasskey(ctx, id, kind, label) }
 		}
 		msg := "Remove the " + what + " of " + name + " on " + cluster + "?" + warning +
-			"\nTo set up a new credential, send " + name + " a reset link."
+			"\nTo set up a new credential, send " + name + " a reset link. It cannot be undone."
 		r.app.ConfirmDanger("Remove credential", msg, "Remove", func() {
 			r.run(cluster, "Remove "+what, true, do, nil)
 		})
@@ -166,7 +166,7 @@ func (r *Root) serviceCredentials(cluster string, now func() kanidm.Entry) *mana
 			destroy(key)
 			return
 		}
-		r.app.ConfirmDanger("Remove password", "Remove the password of "+now().Get("name")+" on "+cluster+"? Whatever uses it stops working.", "Remove", func() {
+		r.app.ConfirmDanger("Remove password", "Remove the password of "+now().Get("name")+" on "+cluster+"? Whatever uses it stops working. It cannot be undone.", "Remove", func() {
 			r.run(cluster, "Remove password", true, func(ctx context.Context, c *kanidm.Client) error {
 				return c.RemovePassword(ctx, kanidm.ServiceAccount, id)
 			}, nil)

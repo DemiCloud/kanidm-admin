@@ -99,13 +99,13 @@ func (r *Root) generateSyncToken(cluster string, e kanidm.Entry) {
 		return
 	}
 	r.app.ConfirmDanger("Replace sync token", "Replace the sync token of "+name+" on "+cluster+
-		"? The sync tool stops working until it has the new one.", "Replace", ask)
+		"? The sync tool stops working until it has the new one. It cannot be undone.", "Replace", ask)
 }
 
 func (r *Root) destroySyncToken(cluster string, e kanidm.Entry) {
 	name, uuid := e.Get("name"), e.Get("uuid")
 	r.app.ConfirmDanger("Destroy sync token", "Destroy the sync token of "+name+" on "+cluster+
-		"? The sync tool stops working.", "Destroy", func() {
+		"? The sync tool stops working. It cannot be undone.", "Destroy", func() {
 		r.run(cluster, "Destroy sync token", true, func(ctx context.Context, c *kanidm.Client) error {
 			return c.DeleteSyncToken(ctx, uuid)
 		}, nil)

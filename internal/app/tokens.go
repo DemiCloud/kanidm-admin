@@ -37,22 +37,48 @@ var keyringMu sync.Mutex
 // holds, or only in memory where there is no keyring. It exists only when the
 // config sets cache = true.
 type tokenCache struct {
-	store func() secretStore
+	store   func() secretStore
+	changed func() // called when the state below changes, on any goroutine
+
+	mu       sync.Mutex
+	opened   bool // the keyring has answered
+	volatile bool // there is none: tokens stay in memory
+	failed   bool // the last save failed
 }
 
 // newTokenCache starts opening the keyring in the background, as that can take
-// seconds; the first use waits for it.
-func newTokenCache(dir string) *tokenCache {
+// seconds; the first use waits for it. changed may be nil.
+func newTokenCache(dir string, changed func()) *tokenCache {
 	open := openKeyring
-	store := sync.OnceValue(func() secretStore {
+	t := &tokenCache{changed: changed}
+	t.store = sync.OnceValue(func() secretStore {
 		s, err := open(filepath.Join(dir, sessionsFile))
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		t.opened, t.volatile = true, err != nil
 		if err != nil {
 			return &memStore{m: map[string][]byte{}, volatile: true}
 		}
 		return s
 	})
-	go store()
-	return &tokenCache{store: store}
+	go func() {
+		t.store()
+		t.notify()
+	}()
+	return t
+}
+
+func (t *tokenCache) notify() {
+	if t.changed != nil {
+		t.changed()
+	}
+}
+
+// state is what is known about the cache, without waiting for the keyring.
+func (t *tokenCache) state() (opened, volatile, failed bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.opened, t.volatile, t.failed
 }
 
 // removePlainTokens deletes the unencrypted file of earlier versions.
@@ -76,10 +102,26 @@ func (t *tokenCache) Get(cluster string) string {
 
 // Put stores (or, for an empty token, removes) the token for cluster.
 func (t *tokenCache) Put(cluster, token string) error {
+	var err error
 	if token == "" {
-		return t.store().Delete(cluster)
+		err = t.store().Delete(cluster)
+	} else {
+		err = t.store().Set(cluster, []byte(token))
 	}
-	return t.store().Set(cluster, []byte(token))
+	t.mu.Lock()
+	before := t.failed
+	// Removing an absent token writes nothing, so only a save clears a failure.
+	if err != nil {
+		t.failed = true
+	} else if token != "" {
+		t.failed = false
+	}
+	changed := before != t.failed
+	t.mu.Unlock()
+	if changed {
+		t.notify()
+	}
+	return err
 }
 
 // memStore stands in for the file where there is no keyring.

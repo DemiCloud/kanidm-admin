@@ -452,7 +452,7 @@ func (r *Root) sshKeys(cluster string, now func() kanidm.Entry) *manager {
 				if t == "" || k == "" {
 					return "Label and key are required."
 				}
-				r.record(cluster, "Add SSH key", sshKeyChange(kind, id, t, func(ctx context.Context, c *kanidm.Client) error {
+				r.record(cluster, "Add SSH key to "+now().Get("name"), sshKeyChange(kind, id, t, func(ctx context.Context, c *kanidm.Client) error {
 					return c.AddSSHKey(ctx, kind, id, t, k)
 				}), nil)
 				return ""
@@ -460,7 +460,7 @@ func (r *Root) sshKeys(cluster string, now func() kanidm.Entry) *manager {
 		},
 		func(tag string) {
 			r.app.ConfirmDanger("Remove SSH key", "Remove the key \""+tag+"\" from "+now().Get("name")+" on "+cluster+"?", "Remove", func() {
-				r.record(cluster, "Remove SSH key", sshKeyChange(kind, id, tag, func(ctx context.Context, c *kanidm.Client) error {
+				r.record(cluster, "Remove SSH key from "+now().Get("name"), sshKeyChange(kind, id, tag, func(ctx context.Context, c *kanidm.Client) error {
 					return c.DeleteSSHKey(ctx, kind, id, tag)
 				}), nil)
 			})
@@ -495,7 +495,7 @@ func (r *Root) unixPassword(cluster string, e kanidm.Entry) {
 			set()
 			return ""
 		}
-		r.app.ConfirmDanger("Remove POSIX password", "Remove the POSIX password of "+e.Get("name")+" on "+cluster+"? It can no longer be used to sign in.", "Remove", set)
+		r.app.ConfirmDanger("Remove POSIX password", "Remove the POSIX password of "+e.Get("name")+" on "+cluster+"? It can no longer be used to sign in. It cannot be undone.", "Remove", set)
 		return ""
 	}, pass, again)
 }
@@ -620,7 +620,7 @@ func (r *Root) apiTokens(cluster string, now func() kanidm.Entry) *manager {
 			}, label, expiry, write)
 		},
 		func(tokenID string) {
-			r.app.ConfirmDanger("Destroy API token", "Destroy this token of "+now().Get("name")+" on "+cluster+"? Whatever uses it stops working.", "Destroy", func() {
+			r.app.ConfirmDanger("Destroy API token", "Destroy this token of "+now().Get("name")+" on "+cluster+"? Whatever uses it stops working. It cannot be undone.", "Destroy", func() {
 				r.run(cluster, "Destroy API token", true, func(ctx context.Context, c *kanidm.Client) error {
 					return c.DeleteAPIToken(ctx, id, tokenID)
 				}, nil)
@@ -670,6 +670,7 @@ func (r *Root) sessions(cluster string, now func() kanidm.Entry) *manager {
 			if r.ownSession(sessionID) {
 				msg += "\nThis app is using it: revoking it may sign this app out."
 			}
+			msg += "\nIt cannot be undone."
 			r.app.ConfirmDanger("Revoke session", msg, "Revoke", func() {
 				// Not run as a change: after the app's own session, a reload
 				// would only be rejected.
@@ -679,7 +680,10 @@ func (r *Root) sessions(cluster string, now func() kanidm.Entry) *manager {
 					if err != nil && !kanidm.Rejected(err) && !kanidm.NeedsWrite(err) {
 						r.app.Post(func() { r.gen++ })
 					}
-					return err
+					if err != nil {
+						return writeError{err}
+					}
+					return nil
 				}, func() {
 					// Looked up again: entering write mode replaces the session.
 					if r.ownSession(sessionID) {
