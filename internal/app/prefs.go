@@ -50,7 +50,10 @@ func (r *Root) readState() prefs {
 // Call it before the app is made; a terminal has no window to restore.
 func (r *Root) Window(cfg *ui.Config) {
 	cfg.State = &r.prefs.WindowState
-	cfg.OnClose = r.saveState
+	cfg.OnClose = func() {
+		r.clearSecret()
+		r.saveState()
+	}
 }
 
 // loadState restores the saved view once the tabs exist.

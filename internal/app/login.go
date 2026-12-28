@@ -282,6 +282,7 @@ func (r *Root) signOut() {
 	}
 	r.outs[key]++
 	r.managers = nil
+	r.clearSecret()
 	r.history = slices.DeleteFunc(r.history, func(c *change) bool { return c.cluster == active })
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

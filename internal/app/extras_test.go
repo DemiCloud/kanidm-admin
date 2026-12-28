@@ -9,6 +9,34 @@ import (
 	"github.com/DemiCloud/kanidm-admin/internal/kanidm"
 )
 
+func TestCopiedSecretCleared(t *testing.T) {
+	ttl := clipboardTTL
+	clipboardTTL = 20 * time.Millisecond
+	t.Cleanup(func() { clipboardTTL = ttl })
+	tests := []struct {
+		name  string
+		later string // copied after the secret
+		want  string
+	}{
+		{"still there", "", ""},
+		{"replaced", "other", "other"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, s, wait := signedInSim(t, "", newUndoFake().ServeHTTP)
+			r.copySecret("s3cret")
+			if tt.later != "" {
+				r.app.SetClipboard(tt.later)
+			}
+			wait("the end of the timer", func() bool { return r.secret == "" })
+			s.Frame()
+			if got := r.app.Clipboard(); got != tt.want {
+				t.Errorf("clipboard %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestChangeLines(t *testing.T) {
 	k := check{
 		loaded: kanidm.Attrs{"name": {"crew"}, "mail": {"a@example.com"}, "member": {"alice", "bob"}},

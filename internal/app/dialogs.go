@@ -538,8 +538,8 @@ func (r *Root) reveal(title, what, value, note string) {
 	d.Right = []ui.DialogButton{
 		{Label: "Close", Cancel: true},
 		{Label: "Copy " + what, Default: true, Keep: true, Do: func() {
-			r.app.SetClipboard(value)
-			r.app.Toast("Copied")
+			r.copySecret(value)
+			r.app.Toast("Copied; clears in 1 minute")
 		}},
 	}
 	d.Open(r.app)

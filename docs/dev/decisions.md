@@ -43,6 +43,10 @@ Config is what the user writes; state is what the app records. State goes in `st
 
 Settings > Preview changes (off by default, kept in `window.json`) lists what the multi-field save forms will write. Single cell edits and writes that already confirm are not previewed.
 
+## A copied secret is cleared
+
+`reveal`'s Copy uses `SetClipboardSecret` and empties the clipboard after a minute if it still holds the secret. The terminal answers a clipboard read late, so the timer asks first and looks half a second later.
+
 ## A 429 is retried
 
 A request answered 429 was not processed, so writes are sent again too: at most twice, waiting what `Retry-After` asks, and not at all past ten seconds.

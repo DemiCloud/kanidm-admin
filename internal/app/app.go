@@ -70,7 +70,10 @@ type Root struct {
 	caption string // window title as last set; UI goroutine only
 
 	history []*change // for undo; UI goroutine only
-	own     ownSaves  // what saves replaced, to tell them from other admins'
+
+	secret    string // copied and not yet cleared; UI goroutine only
+	stopClear func()
+	own       ownSaves // what saves replaced, to tell them from other admins'
 	// earlier holds sessions this run replaced, such as the read-only one
 	// behind write mode, by cacheKey, for signOut to end. Guarded by mu.
 	earlier map[string][]string
