@@ -13,13 +13,12 @@ import (
 )
 
 const (
-	logTitle      = "Log"
-	logNotice     = "This application's log, not server logs."
+	logTitle      = "Application Log"
 	logWarning    = "The file contains cluster, account and entry names."
 	diagnosticMax = 20 // newest failures in a diagnostic report
 )
 
-// logView is the Log tab.
+// logView is the Application Log tab.
 type logView struct {
 	r       *Root
 	table   ui.Table
@@ -80,11 +79,9 @@ func (v *logView) Draw(c *ui.Canvas, body ui.Rect) {
 	}
 	x += c.Button("Export…", x, y, 0, export) + gap
 	x += c.Button("Clear", x, y, 0, clear) + gap
-	note := logNotice
 	if _, storage := v.r.log.state(); storage == logMemory || storage == logNoDir {
-		note += " Kept in memory only."
+		c.Text("Kept in memory only.", x, y+c.Rows(8, 0), 14, false, c.Theme().Text)
 	}
-	c.Text(note, x, y+c.Rows(8, 0), 14, false, c.Theme().Text)
 	top := y + c.RowHeight() + c.Rows(8, 0)
 	v.table.Draw(c, ui.Rect{X: body.X, Y: top, W: body.W, H: body.Y + body.H - top})
 }

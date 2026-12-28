@@ -116,7 +116,7 @@ lists the Kanidm releases tested.
   encrypted, under a key held by DPAPI (Windows), the Secret Service keyring
   (Linux) or the login keychain (macOS).
 - Write-mode sessions are never saved.
-- The application keeps a log of changes, sign-ins and errors (the **Log** tab),
+- The application keeps a log of changes, sign-ins and errors (the **Application Log** tab),
   without passwords, tokens or request and answer bodies. It is saved only
   encrypted, and not at all without a keyring. No plain-text log file or crash
   report is written.
