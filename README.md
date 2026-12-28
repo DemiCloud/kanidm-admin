@@ -13,6 +13,16 @@ terminal for work over SSH.
 
 ![A group's "Managed by" drop-down, filtering groups and accounts as you type.](docs/screenshots/managed-by.png)
 
+![An OAuth2 client's settings.](docs/screenshots/oauth2-client.png)
+
+![The scope maps of an OAuth2 client.](docs/screenshots/oauth2-scopes.png)
+
+![The claim maps of an OAuth2 client.](docs/screenshots/oauth2-claims.png)
+
+![A preview of the token claims an OAuth2 client would receive for a person.](docs/screenshots/oauth2-preview.png)
+
+![The application log, listing sign-ins, changes and refused requests.](docs/screenshots/log.png)
+
 In a terminal:
 
 ![The overview in a terminal.](docs/screenshots/tui-overview.png)
@@ -20,6 +30,8 @@ In a terminal:
 ![The user list in a terminal.](docs/screenshots/tui-users.png)
 
 ![The group list in a terminal.](docs/screenshots/tui-groups.png)
+
+![An OAuth2 client's settings in a terminal.](docs/screenshots/tui-oauth2-client.png)
 
 The screenshots show sample data.
 

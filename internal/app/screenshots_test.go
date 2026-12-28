@@ -1,14 +1,19 @@
 package app
 
 import (
+	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,6 +29,7 @@ func TestScreenshots(t *testing.T) {
 	if dir == "" {
 		t.Skip("SCREENSHOT_DIR not set")
 	}
+	fakeKeyring(t, nil) // the pictures show what an encrypted log looks like
 
 	type attrs map[string][]string
 	var n int
@@ -46,7 +52,7 @@ func TestScreenshots(t *testing.T) {
 	}
 	soon := time.Now().Add(9 * 24 * time.Hour).UTC().Format(time.RFC3339)
 	persons := []any{
-		entry("alice", "Alice", attrs{"memberof": spn("developers", "idm_admins")}),
+		entry("alice", "Alice", attrs{"memberof": spn("developers", "idm_admins"), "mail": {"alice@example.com"}}),
 		entry("bob", "Bob", attrs{"memberof": spn("developers")}),
 		entry("carol", "Carol", attrs{"memberof": spn("operations")}),
 		entry("dave", "Dave", attrs{"account_expire": {soon}}),
@@ -70,13 +76,39 @@ func TestScreenshots(t *testing.T) {
 	groups := []any{
 		group("design", "Product design", "erin", "erin"),
 		group("developers", "Application developers", "operations", "alice", "bob"),
+		group("idm_admins", "Identity administrators", "", "alice"),
 		group("operations", "Runs the servers", "alice", "carol", "frank"),
 		group("vpn_users", "May use the VPN", "operations", "developers", "operations"),
 		group("wiki_editors", "Can edit the team wiki", "developers", "developers", "design"),
 	}
+	scopes := func(group string, names ...string) string {
+		return group + `@idm.example.com: {"` + strings.Join(names, `", "`) + `"}`
+	}
 	clients := []any{
-		entry("grafana", "Grafana", nil),
-		entry("wiki", "Team wiki", nil),
+		entry("grafana", "Grafana", attrs{
+			"oauth2_rs_origin_landing": {"https://grafana.example.com/"},
+			"oauth2_rs_origin": {
+				"https://grafana.example.com/login/generic_oauth",
+				"https://grafana.example.org/login/generic_oauth",
+			},
+			"oauth2_strict_redirect_uri":   {"true"},
+			"oauth2_prefer_short_username": {"true"},
+			"oauth2_refresh_token_expiry":  {"28800"},
+			"oauth2_rs_scope_map": {
+				scopes("developers", "email", "groups", "openid", "profile"),
+				scopes("operations", "email", "openid", "profile"),
+			},
+			"oauth2_rs_sup_scope_map": {scopes("idm_admins", "groups_name")},
+			"oauth2_rs_claim_map": {
+				`grafana_role:developers@idm.example.com:;:"Editor"`,
+				`grafana_role:idm_admins@idm.example.com:;:"Admin"`,
+				`teams:developers@idm.example.com:,:"platform,web"`,
+			},
+		}),
+		entry("wiki", "Team wiki", attrs{
+			"class":                    {publicClass},
+			"oauth2_rs_origin_landing": {"https://wiki.example.com/"},
+		}),
 	}
 
 	answers := map[string]any{
@@ -87,9 +119,54 @@ func TestScreenshots(t *testing.T) {
 		"/v1/group":           groups,
 		"/v1/oauth2":          clients,
 		"/v1/recycle_bin":     []any{entry("mallory", "", attrs{"class": {"person"}})},
+		"/oauth2/openid/grafana/.well-known/openid-configuration": map[string]any{
+			"issuer": "https://idm.example.com/oauth2/openid/grafana"},
 	}
+	// Made-up sessions, so the overview has one to describe.
+	session := func(purpose string) string {
+		claims := fmt.Sprintf(`{"expiry":%d,"purpose":%s}`, time.Now().Add(8*time.Hour).Unix(), purpose)
+		return "e30." + base64.RawURLEncoding.EncodeToString([]byte(claims)) + ".sig"
+	}
+	token := session(`"readonly"`)
+	writeToken := session(fmt.Sprintf(`{"readwrite":{"expiry":%d}}`, time.Now().Add(10*time.Minute).Unix()))
+	var privileged, writing atomic.Bool
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-KanIDM-Version", "1.12.4")
+		deny := func() {
+			w.WriteHeader(http.StatusForbidden)
+			io.WriteString(w, `"accessdenied"`)
+		}
+		switch {
+		case r.URL.Path == "/v1/auth":
+			body, _ := io.ReadAll(r.Body)
+			var state any
+			switch {
+			case bytes.Contains(body, []byte(`"init2"`)):
+				privileged.Store(bytes.Contains(body, []byte(`"privileged":true`)))
+				state = map[string]any{"choose": []string{"password"}}
+			case bytes.Contains(body, []byte(`"begin"`)):
+				state = map[string]any{"continue": []string{"password"}}
+			case bytes.Contains(body, []byte("mistyped")):
+				state = map[string]any{"denied": "incorrect password"}
+			case privileged.Load():
+				writing.Store(true)
+				state = map[string]any{"success": writeToken}
+			default:
+				state = map[string]any{"success": token}
+			}
+			json.NewEncoder(w).Encode(map[string]any{"state": state})
+			return
+		case strings.HasSuffix(r.URL.Path, "/_basic_secret"):
+			deny()
+			return
+		case r.Method != http.MethodGet:
+			if !writing.Load() || strings.Contains(r.URL.Path, "idm_high_privilege") {
+				deny()
+				return
+			}
+			io.WriteString(w, "null")
+			return
+		}
 		if v, ok := answers[r.URL.Path]; ok {
 			json.NewEncoder(w).Encode(v)
 			return
@@ -102,18 +179,15 @@ func TestScreenshots(t *testing.T) {
 	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// A made-up session, so the overview has one to describe.
-	claims := fmt.Sprintf(`{"expiry":%d,"purpose":"readonly"}`, time.Now().Add(8*time.Hour).Unix())
-	token := "e30." + base64.RawURLEncoding.EncodeToString([]byte(claims)) + ".sig"
-
 	cfg := &config.Config{Dir: t.TempDir(), StateDir: t.TempDir(), Clusters: []config.Cluster{{Name: "example", URL: "https://idm.example.com"}}}
 	root := New(func(config.Cluster) (*kanidm.Client, error) {
 		return kanidm.New(kanidm.Options{BaseURL: srv.URL, CAPath: ca, Token: token})
 	}, cfg)
 	win := ui.Config{Root: root}
 	root.Window(&win)
-	s := ui.NewSim(win, 1100, 620)
+	s := ui.NewSim(win, 1100, 760)
 	root.Start(s.App())
+	defer root.Close()
 
 	wait := func(text string) ui.Seen {
 		t.Helper()
@@ -162,13 +236,102 @@ func TestScreenshots(t *testing.T) {
 	click("Managed by")
 	s.Key(ui.KeyEscape)
 	s.Frame()
-	s.Resize(1300, 620) // room for every column, so the names stay in view
+	s.Resize(1300, 760) // room for every column, so the names stay in view
 	s.Frame()
 	header, row := wait("Managed by"), wait("developers")
 	s.Click(header.Rect.X+40, row.Rect.Y+4)
 	s.Key(ui.KeyF2)
 	s.Type("er")
 	shot("managed-by")
+
+	s.Key(ui.KeyEscape)
+	s.Frame()
+
+	s.Resize(1100, 760)
+	click("Clients")
+	wait("Team wiki")
+	root.openClient("example", root.clients.all[0])
+	wait("Client grafana")
+	shot("oauth2-client")
+	click("Scope maps")
+	wait("operations@idm.example.com")
+	shot("oauth2-scopes")
+	click("Claim maps")
+	wait("grafana_role")
+	shot("oauth2-claims")
+	click("Details")
+	click("Preview token")
+	wait("Simulated output")
+	shot("oauth2-preview")
+	for i := 0; i < 5 && s.Has("Client grafana"); i++ {
+		s.Key(ui.KeyEscape)
+		s.Frame()
+	}
+
+	// Fill the log by doing things: a mistyped password, a sign-in, a write
+	// refused until write mode is entered, more writes and two refusals.
+	logged := func(n int) {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); len(root.log.newest()) < n; s.Frame() {
+			if time.Now().After(end) {
+				t.Fatalf("%d events logged, want %d:\n%s", len(root.log.newest()), n, s.Dump())
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		for range 10 {
+			time.Sleep(10 * time.Millisecond)
+			s.Frame()
+		}
+	}
+	password := func(text string) {
+		t.Helper()
+		s.Type(text)
+		s.Key(ui.KeyReturn)
+		s.Frame()
+	}
+	write := func(what string, fn call) {
+		root.run("example", what, true, fn, nil)
+	}
+	add := func(kind, name, attr, value string) call {
+		return func(ctx context.Context, c *kanidm.Client) error { return c.AddAttr(ctx, kind, name, attr, value) }
+	}
+	root.signIn("Sign in", "", false, nil)
+	s.Frame()
+	password("mistyped")
+	logged(1)
+	password("correct")
+	logged(2)
+	write("Add to developers", add(kanidm.Group, "developers", "member", "erin@idm.example.com"))
+	logged(3)
+	wait("Password") // write mode is asked for, and the change tried again
+	password("correct")
+	logged(5)
+	write("Add redirect URL to grafana", add(kanidm.OAuth2, "grafana", "oauth2_rs_origin", "https://grafana.example.com/oauth/callback"))
+	logged(6)
+	write("Set scope map on grafana", func(ctx context.Context, c *kanidm.Client) error {
+		return c.SetScopeMap(ctx, "grafana", "operations", false, []string{"openid", "profile", "email"})
+	})
+	logged(7)
+	write("Save erin", func(ctx context.Context, c *kanidm.Client) error {
+		return c.SetAttr(ctx, kanidm.Person, "erin", "displayname", "Erin")
+	})
+	logged(8)
+	write("Add to idm_high_privilege", add(kanidm.Group, "idm_high_privilege", "member", "frank@idm.example.com"))
+	logged(9)
+	s.Key(ui.KeyEscape)
+	s.Frame()
+	root.run("example", "Show secret", false, func(ctx context.Context, c *kanidm.Client) error {
+		_, err := c.BasicSecret(ctx, "grafana")
+		return err
+	}, nil)
+	logged(10)
+	s.Key(ui.KeyEscape)
+	s.Frame()
+	s.Resize(1400, 760)
+	click(logTitle)
+	wait("Add to developers")
+	time.Sleep(6 * time.Second) // let the toasts of the writes go
+	shot("log")
 
 	// The same pages in a terminal, as a fresh app so no state carries over.
 	cfg.StateDir = t.TempDir() // forget the last tab and columns
@@ -212,4 +375,10 @@ func TestScreenshots(t *testing.T) {
 	c.Click(find("Groups"))
 	find("wiki_editors")
 	snap("tui-groups")
+
+	c.Click(find("Clients"))
+	find("Team wiki")
+	root.openClient("example", root.clients.all[0])
+	find("Client grafana")
+	snap("tui-oauth2-client")
 }
