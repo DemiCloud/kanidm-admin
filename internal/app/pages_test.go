@@ -177,6 +177,21 @@ func TestPages(t *testing.T) {
 	wait("expired")
 	shot("overview")
 
+	var opened string
+	open, can := openURL, canOpen
+	openURL, canOpen = func(u string) error { opened = u; return nil }, func() bool { return true }
+	defer func() { openURL, canOpen = open, can }()
+	s.Frame()
+	link, ok := s.FindNode(ui.RoleLink, srv.URL)
+	if !ok {
+		t.Fatalf("no cluster URL link:\n%s", s.Tree())
+	}
+	s.Click(link.R.X+link.R.W/2, link.R.Y+link.R.H/2)
+	s.Frame()
+	if opened != srv.URL {
+		t.Fatalf("clicking the URL opened %q", opened)
+	}
+
 	tab("Groups")
 	wait("2 of 2") // the built-in group is hidden
 	click("View")

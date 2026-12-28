@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/DemiCloud/DemiGlass/ui"
@@ -28,6 +29,9 @@ type overview struct {
 	cluster string  // cluster and URLs that were probed
 	global  probed  // the cluster's own URL, for its certificate
 	nodes   []*node // nil until that cluster has any
+
+	link   ui.Link // the cluster URL
+	linked bool    // link was drawn in the last frame
 }
 
 // count is how many entries a list holds, with and without built-in ones.
@@ -150,7 +154,11 @@ type fact struct {
 	colour       ui.RGBA // of the value, if A > 0
 	rest         string  // follows the value in the text colour
 	heading      bool    // label titles the rows that follow
+	link         bool    // value is a URL that opens in the browser
 }
+
+// Replaced by tests, which must not start a browser.
+var openURL, canOpen = ui.Open, sync.OnceValue(ui.CanOpen)
 
 type section struct {
 	title string
@@ -189,7 +197,8 @@ func (o *overview) sections(now time.Time) []section {
 		server.facts = append(server.facts, fact{label: "Version", value: ver})
 	}
 	if known {
-		server.facts = append(server.facts, fact{label: "URL", value: cl.URL})
+		web := strings.HasPrefix(cl.URL, "https://") || strings.HasPrefix(cl.URL, "http://")
+		server.facts = append(server.facts, fact{label: "URL", value: cl.URL, link: web && canOpen()})
 	}
 	if client != nil {
 		via := client.Via()
@@ -340,6 +349,7 @@ func (o *overview) tiles() []ui.StatTile {
 // Draw implements ui.View.
 func (o *overview) Draw(c *ui.Canvas, rect ui.Rect) {
 	o.sync()
+	o.linked = false
 	r := o.r
 	th := c.Theme()
 	gapX, gapY := c.Cols(12, 1), c.Rows(12, 0)
@@ -439,7 +449,18 @@ func (o *overview) Draw(c *ui.Canvas, rect ui.Rect) {
 			}
 			vx, room := in.X+labels, max(in.W-labels, 0)
 			value := c.Ellipsize(f.value, room, 14, false)
-			c.Text(value, vx, cy, 14, false, colour)
+			if f.link {
+				url := f.value
+				o.link.Text, o.linked = value, true
+				o.link.OnClick = func() {
+					if err := openURL(url); err != nil {
+						r.report(active, "Open URL", false, err)
+					}
+				}
+				o.link.Draw(c, vx, cy+(c.LineHeight(14, false)-c.RowHeight())/2)
+			} else {
+				c.Text(value, vx, cy, 14, false, colour)
+			}
 			if f.rest != "" {
 				used := c.TextWidth(value, 14, false) + c.Cols(10, 2)
 				c.Text(c.Ellipsize(f.rest, max(room-used, 0), 14, false), vx+used, cy, 14, false, th.Text)
@@ -450,4 +471,4 @@ func (o *overview) Draw(c *ui.Canvas, rect ui.Rect) {
 }
 
 // Event implements ui.View.
-func (o *overview) Event(ui.Event) bool { return false }
+func (o *overview) Event(e ui.Event) bool { return o.linked && o.link.Event(e) }

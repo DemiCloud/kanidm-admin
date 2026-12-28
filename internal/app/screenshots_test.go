@@ -38,6 +38,9 @@ func TestScreenshots(t *testing.T) {
 		t.Skip("SCREENSHOT_DIR not set")
 	}
 	fakeKeyring(t, nil) // the pictures show what an encrypted log looks like
+	can := canOpen
+	canOpen = func() bool { return true } // as on a desktop with a browser
+	t.Cleanup(func() { canOpen = can })
 
 	type attrs map[string][]string
 	var n int
