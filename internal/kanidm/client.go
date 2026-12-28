@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -86,7 +87,31 @@ type Error struct {
 	Body   string
 }
 
-func (e *Error) Error() string { return fmt.Sprintf("kanidm: HTTP %d: %s", e.Status, e.Body) }
+func (e *Error) Error() string {
+	if e.Status == http.StatusTooManyRequests {
+		return "kanidm: HTTP 429: too many requests; try again later"
+	}
+	return fmt.Sprintf("kanidm: HTTP %d: %s", e.Status, e.Body)
+}
+
+// A request answered 429 was not processed, so it is safe to send again. A
+// server that asks for longer than maxRetryWait is not waited for.
+const (
+	retries      = 2
+	maxRetryWait = 10 * time.Second
+)
+
+// retryAfter is how long a Retry-After header asks to wait: seconds or a date,
+// one second when it says neither.
+func retryAfter(v string, now time.Time) time.Duration {
+	if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+		return time.Duration(min(n, 3600)) * time.Second
+	}
+	if t, err := http.ParseTime(v); err == nil {
+		return max(t.Sub(now), 0)
+	}
+	return time.Second
+}
 
 // do sends method path with an optional JSON body and decodes a JSON answer
 // into out (nil to discard).
@@ -108,6 +133,21 @@ func (c *Client) doH(ctx context.Context, method, path string, hdr map[string]st
 		body = b
 	}
 	resp, err := c.roundTrip(ctx, method, path, hdr, body)
+	for try := 0; err == nil && resp.StatusCode == http.StatusTooManyRequests && try < retries; try++ {
+		wait := retryAfter(resp.Header.Get("Retry-After"), time.Now())
+		if wait > maxRetryWait {
+			break
+		}
+		resp.Body.Close()
+		status = resp.StatusCode
+		select {
+		case <-ctx.Done():
+			// Refused, so nothing was written.
+			return nil, &Error{Status: status}
+		case <-time.After(wait):
+		}
+		resp, err = c.roundTrip(ctx, method, path, hdr, body)
+	}
 	if err != nil {
 		return nil, err
 	}
