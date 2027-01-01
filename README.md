@@ -1,5 +1,9 @@
 # kanidm-admin
 
+[![CI](https://github.com/DemiCloud/kanidm-admin/actions/workflows/ci.yml/badge.svg)](https://github.com/DemiCloud/kanidm-admin/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/DemiCloud/kanidm-admin)](https://github.com/DemiCloud/kanidm-admin/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 A desktop and terminal administration client for
 [Kanidm](https://github.com/kanidm/kanidm), written in Go. It manages users,
 groups and OAuth2 clients on one or more servers through the Kanidm REST API.
@@ -142,6 +146,7 @@ details and the limits.
 ## Documentation
 
 - [User guide](https://github.com/DemiCloud/kanidm-admin/wiki)
+- [Changelog](CHANGELOG.md)
 - [Developer notes](docs/dev)
 - [Contributing](CONTRIBUTING.md), [support](SUPPORT.md) and [security policy](SECURITY.md)
 
