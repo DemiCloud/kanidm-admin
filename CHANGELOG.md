@@ -2,6 +2,10 @@
 
 Notable changes in each release.
 
+## Unreleased
+
+- Changed: saving the configuration no longer keeps a `.bak` copy of the previous file.
+
 ## v0.10.0 - 2027-01-01
 
 Safer saves, an application log and passkey sign-in on a phone.

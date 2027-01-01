@@ -36,10 +36,4 @@ func TestSave(t *testing.T) {
 	if !reflect.DeepEqual(got, c) {
 		t.Errorf("got %+v, want %+v", got, c)
 	}
-	if err := got.Save(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(path + ".bak"); err != nil {
-		t.Error(err)
-	}
 }

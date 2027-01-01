@@ -134,8 +134,8 @@ func (c *Config) DefaultCluster() (Cluster, bool) {
 	return Cluster{}, false
 }
 
-// Save writes the config to Path, keeping the previous file as Path.bak.
-// Comments in a hand-edited file are not preserved.
+// Save writes the config to Path atomically. Comments in a hand-edited file are
+// not preserved.
 func (c *Config) Save() error {
 	out := *c
 	out.Clusters = append([]Cluster(nil), c.Clusters...)
